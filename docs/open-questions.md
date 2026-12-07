@@ -14,6 +14,7 @@ none of these block simulator/mock development.
 | 7 | Partner portal configuration (redirect registration, approved doc types per client) not in spec | `doctor` checks, docs | Document after onboarding or via support |
 | 8 | Rate limits, auth-code lifetime, refresh rotation unstated | Simulator realism | Make configurable; verify later |
 | 9 | Sample JSON in the spec contains typos | Fixture accuracy | Follow described behaviour, not literal samples |
+| 10 | Spec has no documented redirect error code for "user abandoned the consent page" (only `user_loggedout` for logout) | Simulator's `cancelled` scenario fidelity | `apps/simulator` emits a synthetic `error=user_cancelled` on `/authorize` redirects (see `docs/superpowers/plans/2026-12-08-lockerstack-simulator.md` Task 3) — a LockerStack invention, not part of the real spec; revisit if support clarifies the real behaviour |
 
 ## Questions to send to DigiLocker support
 
