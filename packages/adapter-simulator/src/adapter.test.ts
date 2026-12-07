@@ -1,4 +1,9 @@
-import { ConfigurationError, generateCodeChallenge, generateCodeVerifier } from '@lockerstack/core';
+import {
+  ConfigurationError,
+  generateCodeChallenge,
+  generateCodeVerifier,
+  UpstreamUnavailable,
+} from '@lockerstack/core';
 import { type SimulatorHandle, startSimulator } from 'simulator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -268,5 +273,33 @@ describe('createSimulatorAdapter against a live simulator', () => {
     expect(docs.length).toBeGreaterThan(0);
 
     await simulator.close();
+  });
+});
+
+describe('network failures (fetchImpl rejects, e.g. simulator not reachable)', () => {
+  const unreachableFetch = (async () => {
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+
+  it('exchangeCode wraps a rejected fetchImpl in UpstreamUnavailable', async () => {
+    await expect(
+      exchangeCode(
+        'http://localhost:1',
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        unreachableFetch,
+      ),
+    ).rejects.toBeInstanceOf(UpstreamUnavailable);
+  });
+
+  it('getUser wraps a rejected fetchImpl in UpstreamUnavailable', async () => {
+    await expect(getUser('http://localhost:1', 'at', unreachableFetch)).rejects.toBeInstanceOf(
+      UpstreamUnavailable,
+    );
+  });
+
+  it('listIssued wraps a rejected fetchImpl in UpstreamUnavailable', async () => {
+    await expect(listIssued('http://localhost:1', 'at', unreachableFetch)).rejects.toBeInstanceOf(
+      UpstreamUnavailable,
+    );
   });
 });

@@ -8,12 +8,31 @@ import {
   SpecMismatch,
   TokenInvalid,
   type TokenSet,
+  UpstreamUnavailable,
 } from '@lockerstack/core';
 import { z } from 'zod';
 
 export interface SimulatorAdapterConfig {
   baseUrl: string;
   fetchImpl?: typeof fetch;
+}
+
+/**
+ * Calls fetchImpl and wraps a network-level failure (connection refused, DNS
+ * failure, abort, etc. — no HTTP response was ever received) in a typed
+ * UpstreamUnavailable rather than letting a raw TypeError escape. httpStatus
+ * is 0 to signal "no HTTP exchange happened," distinct from any real status.
+ */
+async function fetchOrUpstreamUnavailable(
+  fetchImpl: typeof fetch,
+  url: string | URL,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (cause) {
+    throw new UpstreamUnavailable(`could not reach the simulator at ${url}`, 0, { cause });
+  }
 }
 
 const tokenSuccessSchema = z.object({
@@ -81,16 +100,20 @@ export async function exchangeCode(
   input: ExchangeInput,
   fetchImpl: typeof fetch,
 ): Promise<TokenSet> {
-  const res = await fetchImpl(new URL('/public/oauth2/2/token', baseUrl), {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code: input.code,
-      redirect_uri: input.redirectUri,
-      code_verifier: input.codeVerifier,
-    }).toString(),
-  });
+  const res = await fetchOrUpstreamUnavailable(
+    fetchImpl,
+    new URL('/public/oauth2/2/token', baseUrl),
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: input.code,
+        redirect_uri: input.redirectUri,
+        code_verifier: input.codeVerifier,
+      }).toString(),
+    },
+  );
 
   if (!res.ok) {
     return parseErrorAsTokenInvalid(res, 'authorization code exchange failed');
@@ -118,9 +141,13 @@ export async function getUser(
   accessToken: string,
   fetchImpl: typeof fetch,
 ): Promise<DigiLockerUser> {
-  const res = await fetchImpl(new URL('/public/oauth2/1/user', baseUrl), {
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetchOrUpstreamUnavailable(
+    fetchImpl,
+    new URL('/public/oauth2/1/user', baseUrl),
+    {
+      headers: { authorization: `Bearer ${accessToken}` },
+    },
+  );
   if (!res.ok) {
     return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
   }
@@ -142,9 +169,11 @@ export async function listIssued(
   accessToken: string,
   fetchImpl: typeof fetch,
 ): Promise<IssuedDocument[]> {
-  const res = await fetchImpl(new URL('/public/oauth2/2/files/issued', baseUrl), {
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetchOrUpstreamUnavailable(
+    fetchImpl,
+    new URL('/public/oauth2/2/files/issued', baseUrl),
+    { headers: { authorization: `Bearer ${accessToken}` } },
+  );
   if (!res.ok) {
     return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
   }
