@@ -1,7 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { verifyCodeChallenge } from '@lockerstack/core';
-import { Hono } from 'hono';
-import type { SimulatorStore } from './store.js';
+import { type Context, Hono } from 'hono';
+import { FIXTURE_ISSUED_DOCUMENTS, FIXTURE_USER } from './fixtures.js';
+import { resetStore, type SimulatorScenario, type SimulatorStore } from './store.js';
+
+const VALID_SCENARIOS: readonly SimulatorScenario[] = [
+  'success',
+  'denied',
+  'cancelled',
+  'token_expired',
+];
+
+function getBearerToken(c: Context): string | undefined {
+  const header = c.req.header('authorization');
+  if (!header?.startsWith('Bearer ')) {
+    return undefined;
+  }
+  return header.slice('Bearer '.length);
+}
 
 export function createApp(store: SimulatorStore): Hono {
   const app = new Hono();
@@ -77,6 +93,48 @@ export function createApp(store: SimulatorStore): Hono {
     store.accessTokens.add(accessToken);
 
     return c.json({ access_token: accessToken, expires_in: 3600, token_type: 'Bearer' });
+  });
+
+  app.get('/public/oauth2/1/user', (c) => {
+    const token = getBearerToken(c);
+    if (!token || !store.accessTokens.has(token)) {
+      return c.json(
+        { error: 'invalid_token', error_description: 'access token is missing or unknown' },
+        401,
+      );
+    }
+    if (store.scenario === 'token_expired') {
+      return c.json({ error: 'invalid_token', error_description: 'access token has expired' }, 401);
+    }
+    return c.json(FIXTURE_USER);
+  });
+
+  app.get('/public/oauth2/2/files/issued', (c) => {
+    const token = getBearerToken(c);
+    if (!token || !store.accessTokens.has(token)) {
+      return c.json(
+        { error: 'invalid_token', error_description: 'access token is missing or unknown' },
+        401,
+      );
+    }
+    if (store.scenario === 'token_expired') {
+      return c.json({ error: 'invalid_token', error_description: 'access token has expired' }, 401);
+    }
+    return c.json(FIXTURE_ISSUED_DOCUMENTS);
+  });
+
+  app.post('/__control/scenario', async (c) => {
+    const body = await c.req.json<{ scenario: string }>();
+    if (!VALID_SCENARIOS.includes(body.scenario as SimulatorScenario)) {
+      return c.json({ error: 'invalid_scenario' }, 400);
+    }
+    store.scenario = body.scenario as SimulatorScenario;
+    return c.json({ scenario: store.scenario });
+  });
+
+  app.post('/__control/reset', (c) => {
+    resetStore(store);
+    return c.json({ scenario: store.scenario });
   });
 
   return app;

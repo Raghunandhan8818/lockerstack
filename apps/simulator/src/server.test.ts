@@ -221,3 +221,115 @@ describe('POST /public/oauth2/2/token', () => {
     expect(secondBody.error).toBe('invalid_grant');
   });
 });
+
+describe('GET /public/oauth2/1/user', () => {
+  it('returns the fixture user for a valid access token', async () => {
+    const store = createStore();
+    store.accessTokens.add('tok-1');
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/1/user', {
+      headers: { authorization: 'Bearer tok-1' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { digilockerid: string };
+    expect(body.digilockerid).toBe('sim-dl-1');
+  });
+
+  it('returns 401 invalid_token for a missing Authorization header', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/1/user');
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_token');
+  });
+
+  it('returns 401 invalid_token for an unknown bearer token', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/1/user', {
+      headers: { authorization: 'Bearer unknown-token' },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 invalid_token when token_expired is active, even for a valid token', async () => {
+    const store = createStore();
+    store.accessTokens.add('tok-2');
+    store.scenario = 'token_expired';
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/1/user', {
+      headers: { authorization: 'Bearer tok-2' },
+    });
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_token');
+  });
+});
+
+describe('GET /public/oauth2/2/files/issued', () => {
+  it('returns the fixture issued documents for a valid access token', async () => {
+    const store = createStore();
+    store.accessTokens.add('tok-1');
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/2/files/issued', {
+      headers: { authorization: 'Bearer tok-1' },
+    });
+    expect(res.status).toBe(200);
+    const docs = (await res.json()) as Array<{ doctype: string }>;
+    expect(docs.length).toBeGreaterThan(0);
+    expect(docs[0]?.doctype).toBe('PANCR');
+  });
+
+  it('returns 401 invalid_token when token_expired is active', async () => {
+    const store = createStore();
+    store.accessTokens.add('tok-3');
+    store.scenario = 'token_expired';
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/2/files/issued', {
+      headers: { authorization: 'Bearer tok-3' },
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /__control/scenario', () => {
+  it('sets the scenario', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/__control/scenario', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scenario: 'denied' }),
+    });
+    expect(res.status).toBe(200);
+    expect(store.scenario).toBe('denied');
+  });
+
+  it('rejects an unknown scenario name without changing the current scenario', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/__control/scenario', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scenario: 'not-a-real-scenario' }),
+    });
+    expect(res.status).toBe(400);
+    expect(store.scenario).toBe('success');
+  });
+});
+
+describe('POST /__control/reset', () => {
+  it('clears codes and tokens and resets the scenario to success', async () => {
+    const store = createStore();
+    store.scenario = 'denied';
+    store.codes.set('c', { clientId: 'x', redirectUri: 'https://example.com', codeChallenge: 'y' });
+    store.accessTokens.add('tok');
+    const app = createApp(store);
+    const res = await app.request('/__control/reset', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(store.scenario).toBe('success');
+    expect(store.codes.size).toBe(0);
+    expect(store.accessTokens.size).toBe(0);
+  });
+});
