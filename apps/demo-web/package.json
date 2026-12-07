@@ -1,0 +1,42 @@
+{
+  "name": "demo-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal clickable demo of the LockerStack stack, running fully against the SIMULATED DigiLocker simulator.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "demo-web": "./bin/start.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean --out-dir dist",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@lockerstack/adapter-simulator": "workspace:*",
+    "@lockerstack/core": "workspace:*",
+    "hono": "^4.13.23",
+    "simulator": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
