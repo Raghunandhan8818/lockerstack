@@ -189,6 +189,28 @@ describe('getUser and listIssued', () => {
       upstreamError: 'invalid_token',
     });
   });
+
+  it('getUser throws SpecMismatch when a 200 response does not match the expected user shape', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ unexpected: 'shape' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await expect(getUser(simulator.url, accessToken, fakeFetch)).rejects.toMatchObject({
+      code: 'spec_mismatch',
+    });
+  });
+
+  it('listIssued throws SpecMismatch when a 200 response does not match the expected documents shape', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ unexpected: 'shape' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await expect(listIssued(simulator.url, accessToken, fakeFetch)).rejects.toMatchObject({
+      code: 'spec_mismatch',
+    });
+  });
 });
 
 describe('createSimulatorAdapter', () => {
