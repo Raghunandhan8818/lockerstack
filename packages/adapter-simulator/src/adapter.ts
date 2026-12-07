@@ -1,5 +1,7 @@
 import {
   type AuthorizeInput,
+  ConfigurationError,
+  type DigiLockerAdapter,
   type DigiLockerUser,
   type ExchangeInput,
   type IssuedDocument,
@@ -157,4 +159,34 @@ export async function listIssued(
     throw new SpecMismatch('unexpected issued-documents response shape from simulator');
   }
   return parsed.data;
+}
+
+function notSupported(method: string): Promise<never> {
+  return Promise.reject(
+    new ConfigurationError(`${method} is not supported by the Phase 1 simulator yet`),
+  );
+}
+
+export function createSimulatorAdapter(config: SimulatorAdapterConfig): DigiLockerAdapter {
+  const baseUrl = config.baseUrl;
+  const fetchImpl = config.fetchImpl ?? fetch;
+
+  return {
+    buildAuthorizationUrl: (input) => buildAuthorizationUrl(baseUrl, input),
+    exchangeCode: (input) => exchangeCode(baseUrl, input, fetchImpl),
+    async revoke() {
+      // the Phase 1 simulator has no /revoke endpoint yet; treat as already revoked.
+    },
+    getUser: (accessToken) => getUser(baseUrl, accessToken, fetchImpl),
+    listIssued: (accessToken) => listIssued(baseUrl, accessToken, fetchImpl),
+    getFile: () => notSupported('getFile'),
+    getCertificateXml: () => notSupported('getCertificateXml'),
+    getEAadhaarXml: () => notSupported('getEAadhaarXml'),
+    pullDocument: () => notSupported('pullDocument'),
+    meta: {
+      issuers: () => notSupported('meta.issuers'),
+      docTypes: () => notSupported('meta.docTypes'),
+      params: () => notSupported('meta.params'),
+    },
+  };
 }

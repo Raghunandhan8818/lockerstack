@@ -1,7 +1,13 @@
-import { generateCodeChallenge, generateCodeVerifier } from '@lockerstack/core';
+import { ConfigurationError, generateCodeChallenge, generateCodeVerifier } from '@lockerstack/core';
 import { type SimulatorHandle, startSimulator } from 'simulator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildAuthorizationUrl, exchangeCode, getUser, listIssued } from './adapter.js';
+import {
+  buildAuthorizationUrl,
+  createSimulatorAdapter,
+  exchangeCode,
+  getUser,
+  listIssued,
+} from './adapter.js';
 
 describe('buildAuthorizationUrl', () => {
   it('builds a URL against the configured base, echoing every input field', () => {
@@ -182,5 +188,63 @@ describe('getUser and listIssued', () => {
       code: 'token_invalid',
       upstreamError: 'invalid_token',
     });
+  });
+});
+
+describe('createSimulatorAdapter', () => {
+  it('revoke resolves without making a network call', async () => {
+    const adapter = createSimulatorAdapter({ baseUrl: 'http://localhost:1' });
+    await expect(adapter.revoke('some-token')).resolves.toBeUndefined();
+  });
+
+  it('getFile, getCertificateXml, getEAadhaarXml, pullDocument and meta.* all reject with ConfigurationError', async () => {
+    const adapter = createSimulatorAdapter({ baseUrl: 'http://localhost:1' });
+    await expect(adapter.getFile('at', 'uri')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.getCertificateXml('at', 'uri')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.getEAadhaarXml('at')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(
+      adapter.pullDocument('at', { issuerId: 'i', docType: 'd', params: {}, consent: 'Y' }),
+    ).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.issuers()).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.docTypes('org')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.params('org', 'doc')).rejects.toBeInstanceOf(ConfigurationError);
+  });
+
+  it('refresh is not implemented (optional on the interface)', () => {
+    const adapter = createSimulatorAdapter({ baseUrl: 'http://localhost:1' });
+    expect(adapter.refresh).toBeUndefined();
+  });
+});
+
+describe('createSimulatorAdapter against a live simulator', () => {
+  it('wires buildAuthorizationUrl, exchangeCode, getUser and listIssued through to the real endpoints', async () => {
+    const simulator: SimulatorHandle = await startSimulator();
+    const adapter = createSimulatorAdapter({ baseUrl: simulator.url });
+    const verifier = generateCodeVerifier();
+    const challenge = generateCodeChallenge(verifier);
+
+    const { url } = adapter.buildAuthorizationUrl({
+      clientId: 'client-1',
+      redirectUri: 'https://app.example.com/callback',
+      state: 's',
+      codeChallenge: challenge,
+      purpose: 'Test',
+      serviceName: 'Test',
+    });
+    const authorizeRes = await fetch(url, { redirect: 'manual' });
+    const code = new URL(authorizeRes.headers.get('location')!).searchParams.get('code')!;
+
+    const tokenSet = await adapter.exchangeCode({
+      code,
+      state: 's',
+      codeVerifier: verifier,
+      redirectUri: 'https://app.example.com/callback',
+    });
+    const user = await adapter.getUser(tokenSet.accessToken);
+    expect(user.digilockerid).toBe('sim-dl-1');
+    const docs = await adapter.listIssued(tokenSet.accessToken);
+    expect(docs.length).toBeGreaterThan(0);
+
+    await simulator.close();
   });
 });
