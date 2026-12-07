@@ -1,0 +1,150 @@
+import type { DigiLockerUser, IssuedDocument, TokenSet, VerifiedFile } from '@lockerstack/core';
+import { DocumentNotFound } from '@lockerstack/core';
+import { describe, expect, it } from 'vitest';
+import { createMockAdapter } from './adapter.js';
+
+describe('createMockAdapter — happy path', () => {
+  it('builds an authorization URL that echoes the input', () => {
+    const adapter = createMockAdapter();
+    const { url } = adapter.buildAuthorizationUrl({
+      clientId: 'client-1',
+      redirectUri: 'https://example.com/callback',
+      state: 'state-1',
+      codeChallenge: 'challenge-1',
+      purpose: 'Account verification',
+      serviceName: 'Acme Onboarding',
+    });
+    expect(url).toContain('state=state-1');
+    expect(url).toContain('client_id=client-1');
+  });
+
+  it('exchangeCode returns the configured token set', async () => {
+    const tokenSet: TokenSet = { accessToken: 'custom-at', expiresIn: 1200, tokenType: 'Bearer' };
+    const adapter = createMockAdapter({ tokenSet });
+    await expect(
+      adapter.exchangeCode({
+        code: 'c',
+        state: 's',
+        codeVerifier: 'v',
+        redirectUri: 'https://example.com',
+      }),
+    ).resolves.toEqual(tokenSet);
+  });
+
+  it('exchangeCode returns a default token set when none is configured', async () => {
+    const adapter = createMockAdapter();
+    const tokenSet = await adapter.exchangeCode({
+      code: 'c',
+      state: 's',
+      codeVerifier: 'v',
+      redirectUri: 'https://example.com',
+    });
+    expect(tokenSet.tokenType).toBe('Bearer');
+    expect(tokenSet.accessToken).toBeTruthy();
+  });
+
+  it('revoke resolves without throwing', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.revoke('some-token')).resolves.toBeUndefined();
+  });
+
+  it('getUser returns the configured user', async () => {
+    const user: DigiLockerUser = { digilockerid: 'dl-x', name: 'Test User', dob: '15081990' };
+    const adapter = createMockAdapter({ user });
+    await expect(adapter.getUser('at')).resolves.toEqual(user);
+  });
+
+  it('listIssued returns the configured documents', async () => {
+    const issuedDocuments: IssuedDocument[] = [
+      {
+        name: 'PAN',
+        uri: 'in.gov.pan-PANCR-X',
+        doctype: 'PANCR',
+        issuerid: 'IN001',
+        issuer: 'ITD',
+        mime: 'application/pdf',
+      },
+    ];
+    const adapter = createMockAdapter({ issuedDocuments });
+    await expect(adapter.listIssued('at')).resolves.toEqual(issuedDocuments);
+  });
+
+  it('listIssued defaults to an empty list', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.listIssued('at')).resolves.toEqual([]);
+  });
+
+  it('getFile returns the fixture registered for the requested uri', async () => {
+    const file: VerifiedFile = {
+      data: new Uint8Array([1]),
+      mimeType: 'application/pdf',
+      hmac: 'h',
+    };
+    const adapter = createMockAdapter({ files: { 'uri-1': file } });
+    await expect(adapter.getFile('at', 'uri-1')).resolves.toEqual(file);
+  });
+
+  it('getFile throws DocumentNotFound for an unregistered uri', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.getFile('at', 'missing-uri')).rejects.toBeInstanceOf(DocumentNotFound);
+  });
+
+  it('getCertificateXml returns the fixture registered for the requested uri', async () => {
+    const certificate: VerifiedFile = {
+      data: new Uint8Array([2]),
+      mimeType: 'application/xml',
+      hmac: 'h',
+    };
+    const adapter = createMockAdapter({ certificates: { 'uri-2': certificate } });
+    await expect(adapter.getCertificateXml('at', 'uri-2')).resolves.toEqual(certificate);
+  });
+
+  it('getCertificateXml throws DocumentNotFound for an unregistered uri', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.getCertificateXml('at', 'missing-uri')).rejects.toBeInstanceOf(
+      DocumentNotFound,
+    );
+  });
+
+  it('getEAadhaarXml returns the configured fixture', async () => {
+    const xml: VerifiedFile = { data: new Uint8Array([3]), mimeType: 'application/xml', hmac: 'h' };
+    const adapter = createMockAdapter({ eAadhaarXml: xml });
+    await expect(adapter.getEAadhaarXml('at')).resolves.toEqual(xml);
+  });
+
+  it('getEAadhaarXml throws DocumentNotFound when none is configured', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.getEAadhaarXml('at')).rejects.toBeInstanceOf(DocumentNotFound);
+  });
+
+  it('pullDocument returns the fixture registered for issuerId+docType', async () => {
+    const adapter = createMockAdapter({
+      pullResults: { 'IN001:PANCR': { uri: 'in.gov.pan-PANCR-X' } },
+    });
+    await expect(
+      adapter.pullDocument('at', { issuerId: 'IN001', docType: 'PANCR', params: {}, consent: 'Y' }),
+    ).resolves.toEqual({ uri: 'in.gov.pan-PANCR-X' });
+  });
+
+  it('pullDocument throws DocumentNotFound for an unregistered issuerId+docType pair', async () => {
+    const adapter = createMockAdapter();
+    await expect(
+      adapter.pullDocument('at', { issuerId: 'IN999', docType: 'XXXXX', params: {}, consent: 'Y' }),
+    ).rejects.toBeInstanceOf(DocumentNotFound);
+  });
+
+  it('meta.issuers returns the configured issuers', async () => {
+    const adapter = createMockAdapter({ issuers: [{ id: 'IN001', name: 'ITD' }] });
+    await expect(adapter.meta.issuers()).resolves.toEqual([{ id: 'IN001', name: 'ITD' }]);
+  });
+
+  it('meta.docTypes returns [] for an org with no configured doc types', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.meta.docTypes('IN001')).resolves.toEqual([]);
+  });
+
+  it('meta.params returns [] for an org/docType with no configured params', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.meta.params('IN001', 'PANCR')).resolves.toEqual([]);
+  });
+});
