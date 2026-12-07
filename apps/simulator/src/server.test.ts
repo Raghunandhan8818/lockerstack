@@ -333,3 +333,53 @@ describe('POST /__control/reset', () => {
     expect(store.accessTokens.size).toBe(0);
   });
 });
+
+describe('malformed-input robustness (final review fixes)', () => {
+  it('returns 400 instead of 500 when redirect_uri is present but unparseable', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request(
+      '/public/oauth2/1/authorize?redirect_uri=notaurl&state=s&client_id=c&code_challenge=cc',
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_request');
+  });
+
+  it('returns 400 instead of 500 when the control scenario body is not valid JSON', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/__control/scenario', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'not json',
+    });
+    expect(res.status).toBe(400);
+    expect(store.scenario).toBe('success');
+  });
+
+  it('returns 400 instead of 500 when the control scenario body is JSON null', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request('/__control/scenario', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'null',
+    });
+    expect(res.status).toBe(400);
+    expect(store.scenario).toBe('success');
+  });
+
+  it('returns 401 invalid_token on /files/issued when token_expired is active, even for a valid token', async () => {
+    const store = createStore();
+    store.accessTokens.add('tok-expired-1');
+    store.scenario = 'token_expired';
+    const app = createApp(store);
+    const res = await app.request('/public/oauth2/2/files/issued', {
+      headers: { authorization: 'Bearer tok-expired-1' },
+    });
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_token');
+  });
+});

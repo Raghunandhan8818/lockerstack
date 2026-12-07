@@ -33,7 +33,15 @@ export function createApp(store: SimulatorStore): Hono {
       );
     }
 
-    const url = new URL(redirectUri);
+    let url: URL;
+    try {
+      url = new URL(redirectUri);
+    } catch {
+      return c.json(
+        { error: 'invalid_request', error_description: 'redirect_uri is not a valid URL' },
+        400,
+      );
+    }
     if (state !== undefined) {
       url.searchParams.set('state', state);
     }
@@ -124,11 +132,20 @@ export function createApp(store: SimulatorStore): Hono {
   });
 
   app.post('/__control/scenario', async (c) => {
-    const body = await c.req.json<{ scenario: string }>();
-    if (!VALID_SCENARIOS.includes(body.scenario as SimulatorScenario)) {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
       return c.json({ error: 'invalid_scenario' }, 400);
     }
-    store.scenario = body.scenario as SimulatorScenario;
+    const scenario =
+      body !== null && typeof body === 'object' && 'scenario' in body
+        ? (body as { scenario: unknown }).scenario
+        : undefined;
+    if (typeof scenario !== 'string' || !VALID_SCENARIOS.includes(scenario as SimulatorScenario)) {
+      return c.json({ error: 'invalid_scenario' }, 400);
+    }
+    store.scenario = scenario as SimulatorScenario;
     return c.json({ scenario: store.scenario });
   });
 
