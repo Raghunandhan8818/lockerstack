@@ -1,0 +1,1 @@
+export const ADAPTER_SIMULATOR_PACKAGE_NAME = '@lockerstack/adapter-simulator';
