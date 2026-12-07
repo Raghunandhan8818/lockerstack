@@ -1,8 +1,64 @@
-import type { AuthorizeInput } from '@lockerstack/core';
+import {
+  type AuthorizeInput,
+  type DigiLockerUser,
+  type ExchangeInput,
+  type IssuedDocument,
+  SpecMismatch,
+  TokenInvalid,
+  type TokenSet,
+} from '@lockerstack/core';
+import { z } from 'zod';
 
 export interface SimulatorAdapterConfig {
   baseUrl: string;
   fetchImpl?: typeof fetch;
+}
+
+const tokenSuccessSchema = z.object({
+  access_token: z.string(),
+  expires_in: z.number(),
+  token_type: z.literal('Bearer'),
+});
+
+const errorResponseSchema = z.object({
+  error: z.string(),
+  error_description: z.string().optional(),
+});
+
+const userResponseSchema = z.object({
+  digilockerid: z.string(),
+  name: z.string(),
+  dob: z.string(),
+});
+
+const issuedDocumentSchema = z.object({
+  name: z.string(),
+  uri: z.string(),
+  doctype: z.string(),
+  issuerid: z.string(),
+  issuer: z.string(),
+  mime: z.string(),
+});
+
+const issuedDocumentsResponseSchema = z.array(issuedDocumentSchema);
+
+async function parseErrorAsTokenInvalid(res: Response, fallbackMessage: string): Promise<never> {
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new SpecMismatch(`simulator returned a non-JSON error response: ${fallbackMessage}`);
+  }
+  const parsed = errorResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new SpecMismatch(`unexpected error response shape from simulator: ${fallbackMessage}`);
+  }
+  throw new TokenInvalid(fallbackMessage, {
+    upstreamError: parsed.data.error,
+    ...(parsed.data.error_description !== undefined
+      ? { upstreamErrorDescription: parsed.data.error_description }
+      : {}),
+  });
 }
 
 export function buildAuthorizationUrl(baseUrl: string, input: AuthorizeInput): { url: string } {
@@ -16,4 +72,89 @@ export function buildAuthorizationUrl(baseUrl: string, input: AuthorizeInput): {
   url.searchParams.set('purpose', input.purpose);
   url.searchParams.set('service_name', input.serviceName);
   return { url: url.toString() };
+}
+
+export async function exchangeCode(
+  baseUrl: string,
+  input: ExchangeInput,
+  fetchImpl: typeof fetch,
+): Promise<TokenSet> {
+  const res = await fetchImpl(new URL('/public/oauth2/2/token', baseUrl), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: input.code,
+      redirect_uri: input.redirectUri,
+      code_verifier: input.codeVerifier,
+    }).toString(),
+  });
+
+  if (!res.ok) {
+    return parseErrorAsTokenInvalid(res, 'authorization code exchange failed');
+  }
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new SpecMismatch('simulator returned a non-JSON token response');
+  }
+  const parsed = tokenSuccessSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new SpecMismatch('unexpected token response shape from simulator');
+  }
+  return {
+    accessToken: parsed.data.access_token,
+    expiresIn: parsed.data.expires_in,
+    tokenType: parsed.data.token_type,
+  };
+}
+
+export async function getUser(
+  baseUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch,
+): Promise<DigiLockerUser> {
+  const res = await fetchImpl(new URL('/public/oauth2/1/user', baseUrl), {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
+  }
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new SpecMismatch('simulator returned a non-JSON user response');
+  }
+  const parsed = userResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new SpecMismatch('unexpected user response shape from simulator');
+  }
+  return { digilockerid: parsed.data.digilockerid, name: parsed.data.name, dob: parsed.data.dob };
+}
+
+export async function listIssued(
+  baseUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch,
+): Promise<IssuedDocument[]> {
+  const res = await fetchImpl(new URL('/public/oauth2/2/files/issued', baseUrl), {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
+  }
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new SpecMismatch('simulator returned a non-JSON issued-documents response');
+  }
+  const parsed = issuedDocumentsResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new SpecMismatch('unexpected issued-documents response shape from simulator');
+  }
+  return parsed.data;
 }

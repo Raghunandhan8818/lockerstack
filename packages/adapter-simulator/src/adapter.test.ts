@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { buildAuthorizationUrl } from './adapter.js';
+import { generateCodeChallenge, generateCodeVerifier } from '@lockerstack/core';
+import { type SimulatorHandle, startSimulator } from 'simulator';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildAuthorizationUrl, exchangeCode, getUser, listIssued } from './adapter.js';
 
 describe('buildAuthorizationUrl', () => {
   it('builds a URL against the configured base, echoing every input field', () => {
@@ -34,5 +36,151 @@ describe('buildAuthorizationUrl', () => {
       serviceName: 'Test',
     });
     expect(new URL(url).searchParams.get('code_challenge_method')).toBe('S256');
+  });
+});
+
+describe('exchangeCode', () => {
+  let simulator: SimulatorHandle;
+
+  beforeEach(async () => {
+    simulator = await startSimulator();
+  });
+
+  afterEach(async () => {
+    await simulator.close();
+  });
+
+  it('exchanges a real code issued by the simulator for a TokenSet', async () => {
+    const verifier = generateCodeVerifier();
+    const challenge = generateCodeChallenge(verifier);
+    const authorizeUrl = new URL(`${simulator.url}/public/oauth2/1/authorize`);
+    authorizeUrl.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: 'client-1',
+      redirect_uri: 'https://app.example.com/callback',
+      state: 's',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      purpose: 'Test',
+      service_name: 'Test',
+    }).toString();
+    const authorizeRes = await fetch(authorizeUrl, { redirect: 'manual' });
+    const code = new URL(authorizeRes.headers.get('location')!).searchParams.get('code')!;
+
+    const tokenSet = await exchangeCode(
+      simulator.url,
+      { code, state: 's', codeVerifier: verifier, redirectUri: 'https://app.example.com/callback' },
+      fetch,
+    );
+
+    expect(tokenSet.tokenType).toBe('Bearer');
+    expect(typeof tokenSet.accessToken).toBe('string');
+    expect(tokenSet.expiresIn).toBe(3600);
+  });
+
+  it('throws TokenInvalid carrying the upstream error when the code is unknown', async () => {
+    await expect(
+      exchangeCode(
+        simulator.url,
+        {
+          code: 'unknown-code',
+          state: 's',
+          codeVerifier: 'v',
+          redirectUri: 'https://app.example.com/callback',
+        },
+        fetch,
+      ),
+    ).rejects.toMatchObject({ code: 'token_invalid', upstreamError: 'invalid_grant' });
+  });
+
+  it('throws SpecMismatch when a 200 response does not match the expected token shape', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ unexpected: 'shape' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await expect(
+      exchangeCode(
+        simulator.url,
+        { code: 'any', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        fakeFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'spec_mismatch' });
+  });
+
+  it('throws SpecMismatch when a non-2xx response does not match the expected error shape', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ unexpected: 'shape' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await expect(
+      exchangeCode(
+        simulator.url,
+        { code: 'any', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        fakeFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'spec_mismatch' });
+  });
+});
+
+describe('getUser and listIssued', () => {
+  let simulator: SimulatorHandle;
+  let accessToken: string;
+
+  beforeEach(async () => {
+    simulator = await startSimulator();
+    const verifier = generateCodeVerifier();
+    const challenge = generateCodeChallenge(verifier);
+    const authorizeUrl = new URL(`${simulator.url}/public/oauth2/1/authorize`);
+    authorizeUrl.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: 'client-1',
+      redirect_uri: 'https://app.example.com/callback',
+      state: 's',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      purpose: 'Test',
+      service_name: 'Test',
+    }).toString();
+    const authorizeRes = await fetch(authorizeUrl, { redirect: 'manual' });
+    const code = new URL(authorizeRes.headers.get('location')!).searchParams.get('code')!;
+    const tokenSet = await exchangeCode(
+      simulator.url,
+      { code, state: 's', codeVerifier: verifier, redirectUri: 'https://app.example.com/callback' },
+      fetch,
+    );
+    accessToken = tokenSet.accessToken;
+  });
+
+  afterEach(async () => {
+    await simulator.close();
+  });
+
+  it('getUser returns the simulator fixture user', async () => {
+    const user = await getUser(simulator.url, accessToken, fetch);
+    expect(user.digilockerid).toBe('sim-dl-1');
+    expect(user.name).toBe('Simulated User');
+    expect(user.dob).toBe('01011990');
+  });
+
+  it('getUser throws TokenInvalid for an unknown access token', async () => {
+    await expect(getUser(simulator.url, 'bogus-token', fetch)).rejects.toMatchObject({
+      code: 'token_invalid',
+      upstreamError: 'invalid_token',
+    });
+  });
+
+  it('listIssued returns the simulator fixture documents', async () => {
+    const docs = await listIssued(simulator.url, accessToken, fetch);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.doctype).toBe('PANCR');
+  });
+
+  it('listIssued throws TokenInvalid for an unknown access token', async () => {
+    await expect(listIssued(simulator.url, 'bogus-token', fetch)).rejects.toMatchObject({
+      code: 'token_invalid',
+      upstreamError: 'invalid_token',
+    });
   });
 });
