@@ -49,6 +49,7 @@ type TransitionTable = {
 const TRANSITIONS: TransitionTable = {
   CREATED: {
     AUTHORIZE: 'AUTHORIZING',
+    EXPIRE: 'EXPIRED',
   },
   AUTHORIZING: {
     CALLBACK_SUCCESS: 'CALLBACK_RECEIVED',

@@ -106,6 +106,16 @@ describe('SessionMachine', () => {
     expect(machine.lastError).toBeInstanceOf(SessionExpired);
   });
 
+  it('forces EXPIRED when the TTL elapses before the session ever leaves CREATED', () => {
+    const clockValue = { current: new Date('2026-01-01T00:00:00Z') };
+    const clock: Clock = { now: () => clockValue.current };
+    const machine = new SessionMachine({ ttlSeconds: 60, clock });
+    clockValue.current = new Date('2026-01-01T00:02:00Z'); // 120s later, TTL was 60s
+    machine.send({ type: 'AUTHORIZE' });
+    expect(machine.state).toBe('EXPIRED');
+    expect(machine.lastError).toBeInstanceOf(SessionExpired);
+  });
+
   it('does not expire a session still within its TTL', () => {
     const clockValue = { current: new Date('2026-01-01T00:00:00Z') };
     const clock: Clock = { now: () => clockValue.current };
