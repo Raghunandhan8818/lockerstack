@@ -13,17 +13,16 @@ pnpm test
 
 Requires Node 20+ and pnpm (see `package.json#packageManager`).
 
+Commits are checked against Conventional Commits (`commitlint`, via a husky
+hook) and staged files are checked with Biome (`pnpm lint` / `pnpm format`)
+before commit.
+
 ## Ground rules
 
-- **Adapters, not forks.** New upstreams (e.g. an aggregator) should be a new
-  `packages/adapter-*` implementing the `DigiLockerAdapter` interface from
-  `@lockerstack/core`, not a fork of the SDK.
-- **Spec-pinned.** The simulator and `adapter-direct` target the spec version
-  pinned in `docs/design.md`. Call out any divergence explicitly.
-- **No real credentials in tests.** CI must run with zero secrets, against
-  the simulator or mock adapter.
-- **Security defaults stay on.** PKCE, state checks, HMAC verification and
-  token redaction are not optional flags.
+See [`CLAUDE.md`](CLAUDE.md) for the full set of coding conventions, tooling
+choices and workflow rules (one package at a time, adapters not forks,
+everything injectable, security defaults, etc.) — it applies to every
+contributor, not just Claude Code.
 
 ## Branding
 
