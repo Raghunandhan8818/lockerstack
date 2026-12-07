@@ -1,5 +1,13 @@
 import type { DigiLockerUser, IssuedDocument, TokenSet, VerifiedFile } from '@lockerstack/core';
-import { DocumentNotFound } from '@lockerstack/core';
+import {
+  ConsentExpired,
+  DocumentNotFound,
+  HmacMismatch,
+  InsufficientScope,
+  PullPending,
+  TokenInvalid,
+  UpstreamUnavailable,
+} from '@lockerstack/core';
 import { describe, expect, it } from 'vitest';
 import { createMockAdapter } from './adapter.js';
 
@@ -146,5 +154,80 @@ describe('createMockAdapter — happy path', () => {
   it('meta.params returns [] for an org/docType with no configured params', async () => {
     const adapter = createMockAdapter();
     await expect(adapter.meta.params('IN001', 'PANCR')).resolves.toEqual([]);
+  });
+});
+
+describe('createMockAdapter — scenario injection', () => {
+  it('upstream_unavailable makes every network-backed method throw UpstreamUnavailable(530)', async () => {
+    const adapter = createMockAdapter({ scenario: 'upstream_unavailable' });
+    await expect(
+      adapter.exchangeCode({
+        code: 'c',
+        state: 's',
+        codeVerifier: 'v',
+        redirectUri: 'https://example.com',
+      }),
+    ).rejects.toBeInstanceOf(UpstreamUnavailable);
+    await expect(adapter.revoke('at')).rejects.toBeInstanceOf(UpstreamUnavailable);
+    await expect(adapter.getUser('at')).rejects.toBeInstanceOf(UpstreamUnavailable);
+    await expect(adapter.listIssued('at')).rejects.toBeInstanceOf(UpstreamUnavailable);
+    await expect(adapter.meta.issuers()).rejects.toBeInstanceOf(UpstreamUnavailable);
+  });
+
+  it('upstream_unavailable does not affect buildAuthorizationUrl (no network call)', () => {
+    const adapter = createMockAdapter({ scenario: 'upstream_unavailable' });
+    expect(() =>
+      adapter.buildAuthorizationUrl({
+        clientId: 'c',
+        redirectUri: 'https://example.com',
+        state: 's',
+        codeChallenge: 'cc',
+        purpose: 'Test',
+        serviceName: 'Test',
+      }),
+    ).not.toThrow();
+  });
+
+  it('token_invalid makes bearer-token-gated methods throw TokenInvalid', async () => {
+    const adapter = createMockAdapter({ scenario: 'token_invalid' });
+    await expect(adapter.getUser('at')).rejects.toBeInstanceOf(TokenInvalid);
+    await expect(adapter.listIssued('at')).rejects.toBeInstanceOf(TokenInvalid);
+  });
+
+  it('token_invalid does not affect meta calls (meta is not bearer-token-gated)', async () => {
+    const adapter = createMockAdapter({ scenario: 'token_invalid' });
+    await expect(adapter.meta.issuers()).resolves.toEqual([]);
+  });
+
+  it('insufficient_scope makes bearer-token-gated methods throw InsufficientScope', async () => {
+    const adapter = createMockAdapter({ scenario: 'insufficient_scope' });
+    await expect(adapter.getUser('at')).rejects.toBeInstanceOf(InsufficientScope);
+  });
+
+  it('consent_expired makes bearer-token-gated methods throw ConsentExpired', async () => {
+    const adapter = createMockAdapter({ scenario: 'consent_expired' });
+    await expect(adapter.getUser('at')).rejects.toBeInstanceOf(ConsentExpired);
+  });
+
+  it('hmac_mismatch makes file-returning methods throw HmacMismatch instead of returning fixtures', async () => {
+    const adapter = createMockAdapter({
+      scenario: 'hmac_mismatch',
+      files: { 'uri-1': { data: new Uint8Array(), mimeType: 'application/pdf', hmac: 'h' } },
+      certificates: { 'uri-1': { data: new Uint8Array(), mimeType: 'application/xml', hmac: 'h' } },
+      eAadhaarXml: { data: new Uint8Array(), mimeType: 'application/xml', hmac: 'h' },
+    });
+    await expect(adapter.getFile('at', 'uri-1')).rejects.toBeInstanceOf(HmacMismatch);
+    await expect(adapter.getCertificateXml('at', 'uri-1')).rejects.toBeInstanceOf(HmacMismatch);
+    await expect(adapter.getEAadhaarXml('at')).rejects.toBeInstanceOf(HmacMismatch);
+  });
+
+  it('pull_pending makes pullDocument throw PullPending instead of returning a fixture', async () => {
+    const adapter = createMockAdapter({
+      scenario: 'pull_pending',
+      pullResults: { 'IN001:PANCR': { uri: 'x' } },
+    });
+    await expect(
+      adapter.pullDocument('at', { issuerId: 'IN001', docType: 'PANCR', params: {}, consent: 'Y' }),
+    ).rejects.toBeInstanceOf(PullPending);
   });
 });
