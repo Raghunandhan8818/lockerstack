@@ -7,5 +7,5 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["demo-web", "demo-native", "simulator"]
+  "ignore": ["demo-web", "demo-native", "simulator", "docs"]
 }

@@ -44,6 +44,13 @@ Open the printed URL and click "Connect to DigiLocker (Simulated)" — it
 boots an embedded simulator, runs a real PKCE/OAuth round trip, and shows
 the fetched (synthetic) user and documents.
 
+For the design doc and open questions rendered as a browsable site:
+
+```
+pnpm --filter docs build
+node apps/docs/bin/docs.js
+```
+
 ## Packages
 
 | Package | Status | Responsibility |
@@ -60,6 +67,7 @@ the fetched (synthetic) user and documents.
 | `@lockerstack/react-native` | planned | Same hook API for React Native |
 | `@lockerstack/testkit` | ✅ built | `startScenarioSimulator`, `FakeClock`, `runJourney`, Vitest matchers, zero-secret GitHub Action (monorepo-only until `simulator` is published) |
 | `lockerstack` (CLI) | ✅ built | `doctor`, `simulate`, `init` (scaffolds a runnable demo app — this *is* the roadmap's "demo app" item; `simulate` is monorepo-only until `simulator` is published) |
+| `docs` | ✅ built | Browsable site rendering `docs/design.md`/`docs/open-questions.md` plus the package table above |
 
 ## License
 
