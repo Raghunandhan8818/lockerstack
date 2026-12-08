@@ -64,7 +64,12 @@ export function useDigiLocker(options: UseDigiLockerOptions): UseDigiLockerResul
             setError({ code: 'documents_fetch_failed' });
             return;
           }
-          const body = (await res.json()) as { documents: IssuedDocument[] };
+          const body = (await res.json()) as { documents?: IssuedDocument[] };
+          if (!Array.isArray(body.documents)) {
+            setStatus('failed');
+            setError({ code: 'documents_fetch_failed' });
+            return;
+          }
           setDocuments(body.documents);
           setStatus('ready');
         })
@@ -100,7 +105,17 @@ export function useDigiLocker(options: UseDigiLockerOptions): UseDigiLockerResul
       body: JSON.stringify({ purpose: options.purpose, serviceName: options.serviceName }),
     })
       .then(async (res) => {
-        const body = (await res.json()) as { id: string; authorizeUrl: string };
+        if (!res.ok) {
+          setStatus('failed');
+          setError({ code: 'session_create_failed' });
+          return;
+        }
+        const body = (await res.json()) as { authorizeUrl?: string };
+        if (!body.authorizeUrl) {
+          setStatus('failed');
+          setError({ code: 'session_create_failed' });
+          return;
+        }
         window.location.href = body.authorizeUrl;
       })
       .catch(() => {

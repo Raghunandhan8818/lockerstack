@@ -115,4 +115,50 @@ describe('useDigiLocker', () => {
     );
     await waitFor(() => expect(result.current.status).toBe('failed'));
   });
+
+  it('resolves failed, without navigating, when start() gets a non-ok response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: 'bad_request' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const hrefSpy = vi.fn();
+    Object.defineProperty(window, 'location', {
+      value: {
+        ...originalLocation,
+        set href(v: string) {
+          hrefSpy(v);
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    const { result } = renderHook(() =>
+      useDigiLocker({ sessionEndpoint: '/dl/session', purpose: 'p', serviceName: 's' }),
+    );
+    result.current.start();
+
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    expect(result.current.error?.code).toBe('session_create_failed');
+    expect(hrefSpy).not.toHaveBeenCalled();
+  });
+
+  it('resolves failed when the documents response is ok but missing a documents array', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => ({ user: { digilockerid: 'dl-1' } }) }),
+    );
+    setLocation('?sid=sess-1');
+
+    const { result } = renderHook(() =>
+      useDigiLocker({ sessionEndpoint: '/dl/session', purpose: 'p', serviceName: 's' }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    expect(result.current.documents).toBeUndefined();
+  });
 });

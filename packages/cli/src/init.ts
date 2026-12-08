@@ -12,7 +12,7 @@ const PACKAGE_JSON = `{
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --experimental-strip-types server.ts"
+    "start": "node --experimental-strip-types --env-file-if-exists=.env server.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -60,6 +60,11 @@ app.get('/dl/session/:id/documents', async (c) => {
   return c.json(result);
 });
 
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: err instanceof Error ? err.message : 'unknown error' }, 500);
+});
+
 serve({ fetch: app.fetch, port: 3000 }, (info) => {
   console.log(\`LockerStack demo (SIMULATED) listening at http://localhost:\${info.port}\`);
 });
@@ -73,25 +78,42 @@ const INDEX_HTML = `<!doctype html>
     <button id="start">Connect to DigiLocker (Simulated)</button>
     <div id="result"></div>
     <script>
+      const result = document.getElementById('result');
+
       document.getElementById('start').addEventListener('click', async () => {
-        const res = await fetch('/dl/session', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ purpose: 'Account verification', serviceName: 'Demo' }),
-        });
-        const { authorizeUrl } = await res.json();
-        window.location.href = authorizeUrl;
+        try {
+          const res = await fetch('/dl/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ purpose: 'Account verification', serviceName: 'Demo' }),
+          });
+          if (!res.ok) {
+            result.textContent = 'Failed to start session: HTTP ' + res.status;
+            return;
+          }
+          const { authorizeUrl } = await res.json();
+          window.location.href = authorizeUrl;
+        } catch (err) {
+          result.textContent = 'Failed to start session: ' + err;
+        }
       });
 
       const params = new URLSearchParams(window.location.search);
       const sid = params.get('sid');
       const error = params.get('error');
-      const result = document.getElementById('result');
       if (sid) {
         fetch(\`/dl/session/\${sid}/documents\`)
-          .then((r) => r.json())
+          .then((r) => {
+            if (!r.ok) {
+              throw new Error('HTTP ' + r.status);
+            }
+            return r.json();
+          })
           .then((body) => {
             result.textContent = 'Documents: ' + JSON.stringify(body.documents);
+          })
+          .catch((err) => {
+            result.textContent = 'Failed to fetch documents: ' + err;
           });
       } else if (error) {
         result.textContent = 'Error: ' + error;
@@ -111,6 +133,9 @@ const DEMO_README = `# LockerStack Demo
    \`lockerstack simulate\` once that's available outside the monorepo).
 2. Copy \`.env.example\` to \`.env\`, pointing \`SIMULATOR_URL\` at it.
 3. \`npm install && npm start\`, then open http://localhost:3000.
+   Note: the \`@lockerstack/*\` packages are not yet published to npm —
+   this step only works from inside the LockerStack monorepo today
+   (run it from a workspace that links them locally).
 `;
 
 function scaffold(): Record<string, string> {
