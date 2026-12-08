@@ -11,6 +11,13 @@ describe('renderHomePage', () => {
     expect(html).toContain('SIMULATED');
     expect(html).toContain('Connect to DigiLocker (Simulated)');
   });
+
+  it('explains the architecture and shows real usage code', () => {
+    const html = renderHomePage();
+    expect(html).toContain('@lockerstack/server');
+    expect(html).toContain('createLockerStackServer');
+    expect(html).toContain('useDigiLocker');
+  });
 });
 
 describe('renderResultPage', () => {
