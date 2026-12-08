@@ -1,0 +1,53 @@
+name: lockerstack-zero-secret-journey
+description: >-
+  Boots the LockerStack simulator (SIMULATED — not the real DigiLocker
+  service) and runs a full, zero-secret PKCE/OAuth session journey against
+  it, failing the job if the journey doesn't reach DOCUMENTS_READY.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 9
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        cache: pnpm
+
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+
+    - run: pnpm build
+      shell: bash
+
+    - name: Start simulator
+      shell: bash
+      run: |
+        PORT=4000 node apps/simulator/bin/simulator.js &
+        echo "SIM_PID=$!" >> "$GITHUB_ENV"
+
+    - name: Wait for simulator to be ready
+      shell: bash
+      run: |
+        for i in $(seq 1 30); do
+          if curl -sf http://localhost:4000/__control/scenario \
+              -X POST -H 'content-type: application/json' \
+              -d '{"scenario":"success"}'; then
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "simulator never became ready" >&2
+        exit 1
+
+    - name: Run zero-secret journey
+      shell: bash
+      run: node action/run-journey.mjs
+      env:
+        SIMULATOR_URL: http://localhost:4000
+
+    - name: Stop simulator
+      if: always()
+      shell: bash
+      run: kill "$SIM_PID" || true

@@ -18,6 +18,11 @@
     "changeset": "changeset",
     "prepare": "husky"
   },
+  "dependencies": {
+    "@lockerstack/adapter-simulator": "workspace:*",
+    "@lockerstack/server": "workspace:*",
+    "@lockerstack/testkit": "workspace:*"
+  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@changesets/cli": "^3.1.0",

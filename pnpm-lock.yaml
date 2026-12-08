@@ -7,6 +7,16 @@ settings:
 importers:
 
   .:
+    dependencies:
+      '@lockerstack/adapter-simulator':
+        specifier: workspace:*
+        version: link:packages/adapter-simulator
+      '@lockerstack/server':
+        specifier: workspace:*
+        version: link:packages/server
+      '@lockerstack/testkit':
+        specifier: workspace:*
+        version: link:packages/testkit
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.10
@@ -224,6 +234,9 @@ importers:
       '@lockerstack/server':
         specifier: workspace:*
         version: link:../server
+      hono:
+        specifier: ^4.13.23
+        version: 4.13.23
       simulator:
         specifier: workspace:*
         version: link:../../apps/simulator
