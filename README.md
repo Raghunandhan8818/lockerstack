@@ -20,9 +20,11 @@ and, just as importantly, **testable in CI without real user state**.
 
 Status: Phase 1 of the roadmap is built and merged — `core`, `adapter-mock`,
 the `simulator`, `adapter-simulator`, and a minimal clickable `demo-web` all
-exist and pass their own tests. Phase 2 (server SDK, pluggable stores,
-`adapter-direct`) hasn't started. See [`docs/design.md`](docs/design.md) for
-the full design doc, target spec version, and known open questions.
+exist and pass their own tests. Phase 2 is underway: `@lockerstack/server`
+(session + callback + document-fetch SDK, Hono-coupled) is built; pluggable
+stores beyond `createMemoryStore()` and `adapter-direct` haven't started.
+See [`docs/design.md`](docs/design.md) for the full design doc, target
+spec version, and known open questions.
 
 ## Try it
 
@@ -45,9 +47,9 @@ the fetched (synthetic) user and documents.
 | `simulator` | ✅ built | Local DigiLocker-compatible HTTP server (SIMULATED) for development and CI |
 | `@lockerstack/adapter-simulator` | ✅ built | HTTP-client `DigiLockerAdapter` implementation talking to a running simulator |
 | `demo-web` | ✅ built (minimal) | Clickable smoke-test demo running fully against the simulator; a fuller Next.js version is planned for a later phase |
-| `@lockerstack/server` | planned | Session + callback + document-fetch API, framework adapters |
+| `@lockerstack/server` | ✅ built | `createLockerStackServer`: `createSession`, `handleCallback` (Hono), `fetchDocuments`, plus `createMemoryStore()` |
 | `@lockerstack/adapter-direct` | planned | Talks to live DigiLocker per the pinned spec (BYOK) |
-| `@lockerstack/store-*` | planned | Pluggable session/token store: memory, Redis, SQL |
+| `@lockerstack/store-*` | planned | Pluggable session/token store beyond memory: Redis, SQL |
 | `@lockerstack/react` | planned | `useDigiLocker()` hook for web |
 | `@lockerstack/react-native` | planned | Same hook API for React Native |
 | `@lockerstack/testkit` | planned | Playwright helpers, Vitest/Jest matchers, GitHub Action |
