@@ -29,4 +29,15 @@ describe('setScenario', () => {
       await handle.close();
     }
   });
+
+  it('throws and does not update handle.scenario when the control API rejects the scenario', async () => {
+    const handle = await startScenarioSimulator('denied');
+    try {
+      // biome-ignore lint/suspicious/noExplicitAny: deliberately passing an invalid scenario to prove the rejection path
+      await expect(setScenario(handle, 'not-a-real-scenario' as any)).rejects.toThrow();
+      expect(handle.scenario).toBe('denied');
+    } finally {
+      await handle.close();
+    }
+  });
 });

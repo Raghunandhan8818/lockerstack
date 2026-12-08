@@ -8,11 +8,14 @@ export interface ScenarioSimulatorHandle {
 }
 
 async function postScenario(baseUrl: string, scenario: SimulatorScenario): Promise<void> {
-  await fetch(`${baseUrl}/__control/scenario`, {
+  const res = await fetch(`${baseUrl}/__control/scenario`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ scenario }),
   });
+  if (!res.ok) {
+    throw new Error(`failed to set simulator scenario to '${scenario}': HTTP ${res.status}`);
+  }
 }
 
 export async function startScenarioSimulator(
@@ -20,7 +23,10 @@ export async function startScenarioSimulator(
   options: { port?: number } = {},
 ): Promise<ScenarioSimulatorHandle> {
   const simulator = await startSimulator(options.port !== undefined ? { port: options.port } : {});
-  await fetch(`${simulator.url}/__control/reset`, { method: 'POST' });
+  const resetRes = await fetch(`${simulator.url}/__control/reset`, { method: 'POST' });
+  if (!resetRes.ok) {
+    throw new Error(`failed to reset simulator: HTTP ${resetRes.status}`);
+  }
   await postScenario(simulator.url, scenario);
 
   return {

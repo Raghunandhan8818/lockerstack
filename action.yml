@@ -31,7 +31,11 @@ runs:
       shell: bash
       run: |
         for i in $(seq 1 30); do
-          if curl -sf http://localhost:4000/__control/scenario \
+          if ! kill -0 "$SIM_PID" 2>/dev/null; then
+            echo "simulator process exited before becoming ready" >&2
+            exit 1
+          fi
+          if curl -sf --connect-timeout 2 --max-time 2 http://localhost:4000/__control/scenario \
               -X POST -H 'content-type: application/json' \
               -d '{"scenario":"success"}'; then
             exit 0

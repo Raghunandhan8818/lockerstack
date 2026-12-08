@@ -1,4 +1,4 @@
-import type { IssuedDocument } from '@lockerstack/core';
+import { ConfigurationError, type IssuedDocument } from '@lockerstack/core';
 import type { LockerStackServer, LockerStackServerConfig } from '@lockerstack/server';
 import { Hono } from 'hono';
 
@@ -31,16 +31,28 @@ export async function runJourney(
   const authorizeRes = await fetch(authorizeUrl, { redirect: 'manual' });
   const location = authorizeRes.headers.get('location');
   if (!location) {
-    throw new Error(`runJourney: authorize response had no Location header (${authorizeUrl})`);
+    throw new ConfigurationError(
+      `runJourney: authorize response had no Location header (${authorizeUrl})`,
+    );
   }
 
+  // Mount the callback route at the actual path of the configured
+  // redirectUri, not a hardcoded '/callback' — a consumer's redirectUri
+  // can use any path, and a mismatch here would otherwise 404 silently,
+  // leaving the session stuck pre-callback with a confusing later error.
+  const callbackPath = new URL(config.redirectUri).pathname;
   const app = new Hono();
-  app.get('/callback', (c) => server.handleCallback(c));
-  await app.request(location);
+  app.get(callbackPath, (c) => server.handleCallback(c));
+  const callbackRes = await app.request(location);
+  if (callbackRes.status === 404) {
+    throw new ConfigurationError(
+      `runJourney: callback route '${callbackPath}' (from redirectUri) did not match the simulator's redirect location '${location}'`,
+    );
+  }
 
   const session = await config.store.get(id);
   if (!session) {
-    throw new Error(`runJourney: no session found for id ${id} after callback`);
+    throw new ConfigurationError(`runJourney: no session found for id ${id} after callback`);
   }
 
   if (session.state === 'TOKEN_EXCHANGED') {
@@ -62,6 +74,8 @@ export async function runJourney(
     case 'FAILED':
       return { outcome: 'failed', sessionId: id };
     default:
-      throw new Error(`runJourney: unhandled session state after callback: ${session.state}`);
+      throw new ConfigurationError(
+        `runJourney: unhandled session state after callback: ${session.state}`,
+      );
   }
 }
