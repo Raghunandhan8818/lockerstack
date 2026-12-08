@@ -1,6 +1,7 @@
 import type {
   AuthorizeInput,
   DigiLockerAdapter,
+  DigiLockerUser,
   DocType,
   ExchangeInput,
   IssuedDocument,
@@ -77,23 +78,23 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
 
     async exchangeCode(_input: ExchangeInput): Promise<TokenSet> {
       assertNotUnavailable(scenario);
-      return tokenSet;
+      return { ...tokenSet };
     },
 
-    async revoke(): Promise<void> {
+    async revoke(_token: string, _hint?: 'access_token' | 'refresh_token'): Promise<void> {
       assertNotUnavailable(scenario);
     },
 
-    async getUser() {
+    async getUser(_accessToken: string): Promise<DigiLockerUser> {
       assertNotUnavailable(scenario);
       assertTokenValid(scenario);
-      return user;
+      return { ...user };
     },
 
     async listIssued(): Promise<IssuedDocument[]> {
       assertNotUnavailable(scenario);
       assertTokenValid(scenario);
-      return issuedDocuments;
+      return issuedDocuments.map((doc) => ({ ...doc }));
     },
 
     async getFile(_accessToken: string, uri: string): Promise<VerifiedFile> {
@@ -102,11 +103,10 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (scenario === 'hmac_mismatch') {
         throw new HmacMismatch('mock file HMAC does not match');
       }
-      const file = files[uri];
-      if (!file) {
+      if (!Object.hasOwn(files, uri)) {
         throw new DocumentNotFound(`no mock file fixture for uri: ${uri}`);
       }
-      return file;
+      return { ...(files[uri] as VerifiedFile) };
     },
 
     async getCertificateXml(_accessToken: string, uri: string): Promise<VerifiedFile> {
@@ -115,11 +115,10 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (scenario === 'hmac_mismatch') {
         throw new HmacMismatch('mock certificate XML HMAC does not match');
       }
-      const certificate = certificates[uri];
-      if (!certificate) {
+      if (!Object.hasOwn(certificates, uri)) {
         throw new DocumentNotFound(`no mock certificate fixture for uri: ${uri}`);
       }
-      return certificate;
+      return { ...(certificates[uri] as VerifiedFile) };
     },
 
     async getEAadhaarXml(): Promise<VerifiedFile> {
@@ -131,7 +130,7 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (!eAadhaarXml) {
         throw new DocumentNotFound('no mock e-Aadhaar XML fixture configured');
       }
-      return eAadhaarXml;
+      return { ...eAadhaarXml };
     },
 
     async pullDocument(_accessToken: string, input: PullInput): Promise<{ uri: string }> {
@@ -141,27 +140,31 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
         throw new PullPending('mock issuer will verify this pull request later');
       }
       const key = `${input.issuerId}:${input.docType}`;
-      const result = pullResults[key];
-      if (!result) {
+      if (!Object.hasOwn(pullResults, key)) {
         throw new DocumentNotFound(
           `no mock pull result fixture for issuerId=${input.issuerId}, docType=${input.docType}`,
         );
       }
-      return result;
+      return { ...(pullResults[key] as { uri: string }) };
     },
 
     meta: {
       async issuers(): Promise<Issuer[]> {
         assertNotUnavailable(scenario);
-        return issuers;
+        return issuers.map((issuer) => ({ ...issuer }));
       },
       async docTypes(orgId: string): Promise<DocType[]> {
         assertNotUnavailable(scenario);
-        return docTypes[orgId] ?? [];
+        return Object.hasOwn(docTypes, orgId)
+          ? (docTypes[orgId] as DocType[]).map((docType) => ({ ...docType }))
+          : [];
       },
       async params(orgId: string, docType: string): Promise<SearchParam[]> {
         assertNotUnavailable(scenario);
-        return searchParams[`${orgId}:${docType}`] ?? [];
+        const key = `${orgId}:${docType}`;
+        return Object.hasOwn(searchParams, key)
+          ? (searchParams[key] as SearchParam[]).map((param) => ({ ...param }))
+          : [];
       },
     },
   };

@@ -231,3 +231,80 @@ describe('createMockAdapter — scenario injection', () => {
     ).rejects.toBeInstanceOf(PullPending);
   });
 });
+
+describe('createMockAdapter — fixture lookups do not leak the Object prototype', () => {
+  it('getFile throws DocumentNotFound for a uri matching a prototype property name', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.getFile('at', 'constructor')).rejects.toBeInstanceOf(DocumentNotFound);
+    await expect(adapter.getFile('at', 'toString')).rejects.toBeInstanceOf(DocumentNotFound);
+  });
+
+  it('getCertificateXml throws DocumentNotFound for a uri matching a prototype property name', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.getCertificateXml('at', 'constructor')).rejects.toBeInstanceOf(
+      DocumentNotFound,
+    );
+  });
+
+  it('pullDocument throws DocumentNotFound for an issuerId/docType pair matching a prototype property name', async () => {
+    const adapter = createMockAdapter();
+    await expect(
+      adapter.pullDocument('at', {
+        issuerId: 'constructor',
+        docType: 'x',
+        params: {},
+        consent: 'Y',
+      }),
+    ).rejects.toBeInstanceOf(DocumentNotFound);
+  });
+
+  it('meta.docTypes returns [] for an orgId matching a prototype property name', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.meta.docTypes('constructor')).resolves.toEqual([]);
+  });
+
+  it('meta.params returns [] for a key matching a prototype property name', async () => {
+    const adapter = createMockAdapter();
+    await expect(adapter.meta.params('constructor', 'toString')).resolves.toEqual([]);
+  });
+});
+
+describe('createMockAdapter — fixtures are isolated from caller mutation', () => {
+  it('mutating a returned listIssued array does not affect the next call', async () => {
+    const adapter = createMockAdapter({
+      issuedDocuments: [
+        {
+          name: 'PAN',
+          uri: 'u',
+          doctype: 'PANCR',
+          issuerid: 'IN001',
+          issuer: 'ITD',
+          mime: 'application/pdf',
+        },
+      ],
+    });
+    const first = await adapter.listIssued('at');
+    first.push({
+      name: 'Injected',
+      uri: 'x',
+      doctype: 'XXXXX',
+      issuerid: 'X',
+      issuer: 'X',
+      mime: 'x',
+    });
+
+    const second = await adapter.listIssued('at');
+    expect(second).toHaveLength(1);
+  });
+
+  it('mutating the returned user object does not affect the next call', async () => {
+    const adapter = createMockAdapter({
+      user: { digilockerid: 'dl-1', name: 'Original', dob: '01011990' },
+    });
+    const first = await adapter.getUser('at');
+    first.name = 'Mutated';
+
+    const second = await adapter.getUser('at');
+    expect(second.name).toBe('Original');
+  });
+});
