@@ -11,6 +11,8 @@ function makeConfig(overrides: Partial<LockerStackServerConfig> = {}): LockerSta
     clientId: 'client-1',
     redirectUri: 'https://app.example.com/callback',
     sessionTtlSeconds: 600,
+    successRedirect: (session) => `/done?sid=${session.id}`,
+    errorRedirect: (_session, error) => `/error?code=${error.code}`,
     ...overrides,
   };
 }
