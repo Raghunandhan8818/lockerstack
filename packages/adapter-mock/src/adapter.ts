@@ -28,6 +28,13 @@ import {
   type MockScenario,
 } from './config.js';
 
+function cloneVerifiedFile(file: VerifiedFile): VerifiedFile {
+  // Shallow-spreading a VerifiedFile still shares its `data` Uint8Array
+  // buffer with the fixture, so a caller mutating the bytes would corrupt
+  // the fixture for later calls. Clone the buffer too.
+  return { ...file, data: file.data.slice() };
+}
+
 function assertNotUnavailable(scenario: MockScenario): void {
   if (scenario === 'upstream_unavailable') {
     throw new UpstreamUnavailable('mock upstream unavailable', 530, {
@@ -106,7 +113,7 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (!Object.hasOwn(files, uri)) {
         throw new DocumentNotFound(`no mock file fixture for uri: ${uri}`);
       }
-      return { ...(files[uri] as VerifiedFile) };
+      return cloneVerifiedFile(files[uri] as VerifiedFile);
     },
 
     async getCertificateXml(_accessToken: string, uri: string): Promise<VerifiedFile> {
@@ -118,7 +125,7 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (!Object.hasOwn(certificates, uri)) {
         throw new DocumentNotFound(`no mock certificate fixture for uri: ${uri}`);
       }
-      return { ...(certificates[uri] as VerifiedFile) };
+      return cloneVerifiedFile(certificates[uri] as VerifiedFile);
     },
 
     async getEAadhaarXml(): Promise<VerifiedFile> {
@@ -130,7 +137,7 @@ export function createMockAdapter(config: MockAdapterConfig = {}): DigiLockerAda
       if (!eAadhaarXml) {
         throw new DocumentNotFound('no mock e-Aadhaar XML fixture configured');
       }
-      return { ...eAadhaarXml };
+      return cloneVerifiedFile(eAadhaarXml);
     },
 
     async pullDocument(_accessToken: string, input: PullInput): Promise<{ uri: string }> {

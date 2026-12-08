@@ -307,4 +307,41 @@ describe('createMockAdapter — fixtures are isolated from caller mutation', () 
     const second = await adapter.getUser('at');
     expect(second.name).toBe('Original');
   });
+
+  it('mutating the data bytes of a returned file does not affect the next call', async () => {
+    const adapter = createMockAdapter({
+      files: {
+        'uri-1': { data: new Uint8Array([1, 2, 3]), mimeType: 'application/pdf', hmac: 'h' },
+      },
+    });
+    const first = await adapter.getFile('at', 'uri-1');
+    first.data[0] = 99;
+
+    const second = await adapter.getFile('at', 'uri-1');
+    expect(second.data[0]).toBe(1);
+  });
+
+  it('mutating the data bytes of a returned certificate does not affect the next call', async () => {
+    const adapter = createMockAdapter({
+      certificates: {
+        'uri-1': { data: new Uint8Array([1, 2, 3]), mimeType: 'application/xml', hmac: 'h' },
+      },
+    });
+    const first = await adapter.getCertificateXml('at', 'uri-1');
+    first.data[0] = 99;
+
+    const second = await adapter.getCertificateXml('at', 'uri-1');
+    expect(second.data[0]).toBe(1);
+  });
+
+  it('mutating the data bytes of the returned e-Aadhaar XML does not affect the next call', async () => {
+    const adapter = createMockAdapter({
+      eAadhaarXml: { data: new Uint8Array([1, 2, 3]), mimeType: 'application/xml', hmac: 'h' },
+    });
+    const first = await adapter.getEAadhaarXml('at');
+    first.data[0] = 99;
+
+    const second = await adapter.getEAadhaarXml('at');
+    expect(second.data[0]).toBe(1);
+  });
 });
