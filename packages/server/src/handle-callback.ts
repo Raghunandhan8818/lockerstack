@@ -2,15 +2,24 @@ import {
   AuthorizationCancelled,
   AuthorizationDenied,
   CallbackReplayed,
-  type LockerStackError,
+  LockerStackError,
   SessionExpired,
+  SpecMismatch,
   StateMismatch,
   systemClock,
   transition,
+  UpstreamUnavailable,
 } from '@lockerstack/core';
 import type { Context } from 'hono';
 import type { LockerStackServerConfig } from './config.js';
-import { redactForLog } from './config.js';
+import type { StoredSession } from './store.js';
+
+function toLockerStackError(caught: unknown, fallbackMessage: string): LockerStackError {
+  if (caught instanceof LockerStackError) {
+    return caught;
+  }
+  return new UpstreamUnavailable(fallbackMessage, 0, { cause: caught });
+}
 
 export async function handleCallback(
   config: LockerStackServerConfig,
@@ -21,32 +30,24 @@ export async function handleCallback(
   const state = c.req.query('state');
   const session = await config.store.get(state ?? '');
 
+  // Allowlist, not denylist: a denylist of secret fields still leaks PII
+  // (user, documents) into every log call. Only these fields are safe.
   const log = (level: 'info' | 'error', message: string, extra: Record<string, unknown> = {}) => {
     if (config.logger) {
       config.logger(level, message, {
-        ...(session ? redactForLog(session) : {}),
+        ...(session
+          ? { sessionId: session.id, sessionState: session.state, createdAt: session.createdAt }
+          : {}),
         ...extra,
       });
     }
   };
 
-  if (error) {
-    const err: LockerStackError =
-      error === 'access_denied'
-        ? new AuthorizationDenied('user denied consent')
-        : new AuthorizationCancelled('authorization was cancelled or an unknown error occurred');
-
-    if (session) {
-      session.state = transition(session.state, {
-        type: error === 'access_denied' ? 'CALLBACK_DENIED' : 'CALLBACK_CANCELLED',
-        error: err,
-      });
-      await config.store.set(session.id, session);
-    }
-    log('error', 'callback reported an error', { errorCode: err.code });
-    return c.redirect(config.errorRedirect(session, err), 302);
-  }
-
+  // Unknown/missing state, replay, and TTL are checked before the ?error=
+  // branch: an error callback for a session not currently AUTHORIZING must
+  // not be handed to transition() in that state, or it throws instead of
+  // redirecting (core's table only allows CALLBACK_DENIED/CALLBACK_CANCELLED
+  // from AUTHORIZING).
   if (!session) {
     const err = new StateMismatch('unknown or missing state');
     log('error', 'callback state did not match any known session');
@@ -68,31 +69,66 @@ export async function handleCallback(
     return c.redirect(config.errorRedirect(session, err), 302);
   }
 
+  if (error) {
+    const err: LockerStackError =
+      error === 'access_denied'
+        ? new AuthorizationDenied('user denied consent')
+        : new AuthorizationCancelled('authorization was cancelled or an unknown error occurred');
+
+    session.state = transition(session.state, {
+      type: error === 'access_denied' ? 'CALLBACK_DENIED' : 'CALLBACK_CANCELLED',
+      error: err,
+    });
+    await config.store.set(session.id, session);
+    log('error', 'callback reported an error', { errorCode: err.code });
+    return c.redirect(config.errorRedirect(session, err), 302);
+  }
+
+  if (!code) {
+    const err = new SpecMismatch('callback is missing the required code parameter');
+    log('error', 'callback missing code parameter');
+    return c.redirect(config.errorRedirect(session, err), 302);
+  }
+
   // core's transition table has no AUTHORIZING -> TOKEN_EXCHANGED edge: a
   // successful callback must pass through CALLBACK_RECEIVED first (fired
   // by CALLBACK_SUCCESS) before TOKEN_EXCHANGE_SUCCESS/FAILURE applies.
-  session.state = transition(session.state, { type: 'CALLBACK_SUCCESS' });
+  // Persisted immediately — before awaiting the exchange — so a
+  // concurrent replay of the same callback sees CALLBACK_RECEIVED (and is
+  // rejected as a replay above) instead of both requests racing past the
+  // AUTHORIZING check and both exchanging the code.
+  const receivedSession: StoredSession = {
+    ...session,
+    state: transition(session.state, { type: 'CALLBACK_SUCCESS' }),
+  };
+  await config.store.set(receivedSession.id, receivedSession);
 
   try {
     const tokenSet = await config.adapter.exchangeCode({
-      code: code ?? '',
+      code,
       state: state ?? '',
-      codeVerifier: session.codeVerifier,
-      redirectUri: session.redirectUri,
+      codeVerifier: receivedSession.codeVerifier,
+      redirectUri: receivedSession.redirectUri,
     });
-    session.accessToken = tokenSet.accessToken;
+    receivedSession.accessToken = tokenSet.accessToken;
     if (tokenSet.refreshToken !== undefined) {
-      session.refreshToken = tokenSet.refreshToken;
+      receivedSession.refreshToken = tokenSet.refreshToken;
     }
-    session.state = transition(session.state, { type: 'TOKEN_EXCHANGE_SUCCESS' });
-    await config.store.set(session.id, session);
+    receivedSession.state = transition(receivedSession.state, { type: 'TOKEN_EXCHANGE_SUCCESS' });
+    await config.store.set(receivedSession.id, receivedSession);
     log('info', 'token exchange succeeded');
-    return c.redirect(config.successRedirect(session), 302);
+    return c.redirect(config.successRedirect(receivedSession), 302);
   } catch (caught) {
-    const err = caught as LockerStackError;
-    session.state = transition(session.state, { type: 'TOKEN_EXCHANGE_FAILURE', error: err });
-    await config.store.set(session.id, session);
+    const err = toLockerStackError(
+      caught,
+      'adapter threw an unexpected error during token exchange',
+    );
+    receivedSession.state = transition(receivedSession.state, {
+      type: 'TOKEN_EXCHANGE_FAILURE',
+      error: err,
+    });
+    await config.store.set(receivedSession.id, receivedSession);
     log('error', 'token exchange failed', { errorCode: err.code });
-    return c.redirect(config.errorRedirect(session, err), 302);
+    return c.redirect(config.errorRedirect(receivedSession, err), 302);
   }
 }

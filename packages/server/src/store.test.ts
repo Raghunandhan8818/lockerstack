@@ -34,4 +34,26 @@ describe('createMemoryStore', () => {
     await store.delete('s1');
     await expect(store.get('s1')).resolves.toBeUndefined();
   });
+
+  it('mutating a session returned from get does not affect the stored value', async () => {
+    const store = createMemoryStore();
+    await store.set('s1', makeSession());
+    const first = await store.get('s1');
+    if (first) {
+      first.state = 'FAILED';
+      first.purpose = 'mutated';
+    }
+    const second = await store.get('s1');
+    expect(second?.state).toBe('CREATED');
+    expect(second?.purpose).toBe('Account verification');
+  });
+
+  it('mutating a session object after passing it to set does not affect the stored value', async () => {
+    const store = createMemoryStore();
+    const session = makeSession();
+    await store.set('s1', session);
+    session.state = 'FAILED';
+    const stored = await store.get('s1');
+    expect(stored?.state).toBe('CREATED');
+  });
 });

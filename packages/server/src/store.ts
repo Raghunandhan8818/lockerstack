@@ -20,15 +20,24 @@ export interface SessionStore {
   delete(id: string): Promise<void>;
 }
 
+function cloneSession(session: StoredSession): StoredSession {
+  return {
+    ...session,
+    ...(session.user ? { user: { ...session.user } } : {}),
+    ...(session.documents ? { documents: session.documents.map((doc) => ({ ...doc })) } : {}),
+  };
+}
+
 export function createMemoryStore(): SessionStore {
   const sessions = new Map<string, StoredSession>();
 
   return {
     get(id: string): Promise<StoredSession | undefined> {
-      return Promise.resolve(sessions.get(id));
+      const session = sessions.get(id);
+      return Promise.resolve(session ? cloneSession(session) : undefined);
     },
     set(id: string, session: StoredSession): Promise<void> {
-      sessions.set(id, session);
+      sessions.set(id, cloneSession(session));
       return Promise.resolve();
     },
     delete(id: string): Promise<void> {

@@ -75,6 +75,54 @@ describe('handleCallback', () => {
     expect(res.headers.get('location')).toBe('/error?code=session_expired');
   });
 
+  it('redirects with CallbackReplayed (not a crash) for a replayed ?error= callback', async () => {
+    const config = makeConfig();
+    const { id } = await createSession(config, { purpose: 'p', serviceName: 's' });
+    await appFor(config).request(`/callback?code=mock-code&state=${id}`);
+    const res = await appFor(config).request(`/callback?error=access_denied&state=${id}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/error?code=callback_replayed');
+  });
+
+  it('redirects with SessionExpired (not a crash) for an ?error= callback after the TTL elapsed', async () => {
+    const config = makeConfig({ sessionTtlSeconds: 0 });
+    const { id } = await createSession(config, { purpose: 'p', serviceName: 's' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const res = await appFor(config).request(`/callback?error=access_denied&state=${id}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/error?code=session_expired');
+  });
+
+  it('handles two near-simultaneous requests for the same callback without crashing', async () => {
+    // NOTE: persisting CALLBACK_RECEIVED before awaiting exchangeCode closes
+    // the replay window for sequential requests (the "already-exchanged"
+    // test above), but two requests that both call store.get() before
+    // either persists still race — SessionStore (get/set/delete) has no
+    // compare-and-set. Closing that fully needs a CAS-capable store
+    // interface, which is out of scope for this plan; ledgered as a known
+    // limitation rather than silently claimed fixed. This test only proves
+    // the current, weaker guarantee: no crash, and a consistent end state.
+    const baseAdapter = createMockAdapter();
+    const config = makeConfig({
+      adapter: {
+        ...baseAdapter,
+        exchangeCode: async (input) => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return baseAdapter.exchangeCode(input);
+        },
+      },
+    });
+    const { id } = await createSession(config, { purpose: 'p', serviceName: 's' });
+    const app = appFor(config);
+    const [resA, resB] = await Promise.all([
+      app.request(`/callback?code=mock-code&state=${id}`),
+      app.request(`/callback?code=mock-code&state=${id}`),
+    ]);
+    expect(resA.status).toBe(302);
+    expect(resB.status).toBe(302);
+    expect((await config.store.get(id))?.state).toBe('TOKEN_EXCHANGED');
+  });
+
   it('redirects with the adapter error code when the adapter rejects the exchange', async () => {
     // adapter-mock's exchangeCode only ever checks assertNotUnavailable, not
     // assertTokenValid (token_invalid only affects getUser/listIssued/etc) —

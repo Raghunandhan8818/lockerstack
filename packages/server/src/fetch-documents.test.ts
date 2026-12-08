@@ -1,6 +1,7 @@
 import { createMockAdapter } from '@lockerstack/adapter-mock';
+import type { Clock } from '@lockerstack/core';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LockerStackServerConfig } from './config.js';
 import { createSession } from './create-session.js';
 import { fetchDocuments } from './fetch-documents.js';
@@ -50,11 +51,23 @@ describe('fetchDocuments', () => {
   });
 
   it('returns the cached result on a second call instead of re-fetching', async () => {
-    const config = makeConfig();
+    const baseAdapter = createMockAdapter({
+      issuedDocuments: [
+        { name: 'PAN', uri: 'u', doctype: 'PANCR', issuerid: 'IN001', issuer: 'ITD', mime: 'x' },
+      ],
+    });
+    const getUserSpy = vi.fn(baseAdapter.getUser);
+    const listIssuedSpy = vi.fn(baseAdapter.listIssued);
+    const config = makeConfig({
+      adapter: { ...baseAdapter, getUser: getUserSpy, listIssued: listIssuedSpy },
+    });
     const id = await exchangedSession(config);
     const first = await fetchDocuments(config, id);
     const second = await fetchDocuments(config, id);
     expect(second).toEqual(first);
+    expect(getUserSpy).toHaveBeenCalledTimes(1);
+    expect(listIssuedSpy).toHaveBeenCalledTimes(1);
+    expect((await config.store.get(id))?.state).toBe('DOCUMENTS_READY');
   });
 
   it('throws SessionExpired for an unknown session id', async () => {
@@ -69,6 +82,41 @@ describe('fetchDocuments', () => {
     const { id } = await createSession(config, { purpose: 'p', serviceName: 's' });
     await expect(fetchDocuments(config, id)).rejects.toMatchObject({
       code: 'configuration_error',
+    });
+  });
+
+  it('clears the access and refresh tokens from the session once documents are fetched', async () => {
+    const config = makeConfig();
+    const id = await exchangedSession(config);
+    await fetchDocuments(config, id);
+    const stored = await config.store.get(id);
+    expect(stored?.accessToken).toBeUndefined();
+    expect(stored?.refreshToken).toBeUndefined();
+  });
+
+  it('fires DOCUMENTS_FETCH_FAILURE and rethrows when the adapter fails', async () => {
+    const baseAdapter = createMockAdapter();
+    const config = makeConfig({
+      adapter: {
+        ...baseAdapter,
+        getUser: async () => {
+          throw new Error('adapter exploded');
+        },
+      },
+    });
+    const id = await exchangedSession(config);
+    await expect(fetchDocuments(config, id)).rejects.toThrow();
+    expect((await config.store.get(id))?.state).toBe('FAILED');
+  });
+
+  it('throws SessionExpired when the session TTL has elapsed', async () => {
+    let now = 0;
+    const clock: Clock = { now: () => new Date(now) };
+    const config = makeConfig({ clock, sessionTtlSeconds: 1 });
+    const id = await exchangedSession(config);
+    now = 2000;
+    await expect(fetchDocuments(config, id)).rejects.toMatchObject({
+      code: 'session_expired',
     });
   });
 });
