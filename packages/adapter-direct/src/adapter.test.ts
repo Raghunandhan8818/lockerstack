@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildAuthorizationUrl } from './adapter.js';
+import { buildAuthorizationUrl, exchangeCode } from './adapter.js';
+import type { FakeRouteHandler } from './test-server.js';
+import { startFakeDigiLocker } from './test-server.js';
 
 describe('buildAuthorizationUrl', () => {
   it('builds a URL against the real authorize endpoint with every required field', () => {
@@ -62,5 +64,276 @@ describe('buildAuthorizationUrl', () => {
     const parsed = new URL(url);
     expect(parsed.searchParams.has('scope')).toBe(false);
     expect(parsed.searchParams.has('req_doctype')).toBe(false);
+  });
+});
+
+function jsonRoute(status: number, body: unknown): FakeRouteHandler {
+  return (_req, res) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+}
+
+function rawRoute(status: number, body: string): FakeRouteHandler {
+  return (_req, res) => {
+    res.writeHead(status);
+    res.end(body);
+  };
+}
+
+describe('exchangeCode', () => {
+  it('exchanges a code via POST /public/oauth2/2/token with Basic auth and maps every TokenSet field', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(200, {
+        access_token: 'at-1',
+        expires_in: 3600,
+        token_type: 'Bearer',
+        scope: 'openid',
+        id_token: 'jwt-1',
+        consent_valid_till: 1700000000,
+        mobile: '9999999999',
+        purpose: 'Account verification',
+      }),
+    });
+    try {
+      const tokenSet = await exchangeCode(
+        server.url,
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        'client-1',
+        'secret-1',
+        fetch,
+      );
+      expect(tokenSet).toEqual({
+        accessToken: 'at-1',
+        expiresIn: 3600,
+        tokenType: 'Bearer',
+        scope: 'openid',
+        idToken: 'jwt-1',
+        consentValidTill: 1700000000,
+        mobile: '9999999999',
+        purpose: 'Account verification',
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('normalizes a lowercase token_type to the literal Bearer', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(200, {
+        access_token: 'at-1',
+        expires_in: 3600,
+        token_type: 'bearer',
+      }),
+    });
+    try {
+      const tokenSet = await exchangeCode(
+        server.url,
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        'client-1',
+        'secret-1',
+        fetch,
+      );
+      expect(tokenSet.tokenType).toBe('Bearer');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('sends client_id in the body and a Basic auth header built from clientId/clientSecret', async () => {
+    let capturedAuth: string | undefined;
+    let capturedBody = '';
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': (req, res) => {
+        capturedAuth = req.headers.authorization;
+        req.on('data', (chunk) => {
+          capturedBody += chunk;
+        });
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ access_token: 'at-1', expires_in: 3600, token_type: 'Bearer' }));
+        });
+      },
+    });
+    try {
+      await exchangeCode(
+        server.url,
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        'client-1',
+        'secret-1',
+        fetch,
+      );
+      expect(capturedAuth).toBe(`Basic ${Buffer.from('client-1:secret-1').toString('base64')}`);
+      expect(capturedBody).toContain('client_id=client-1');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws TokenInvalid for 401 invalid_token', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(401, { error: 'invalid_token' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'token_invalid' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws TokenInvalid for 400 invalid_grant', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(400, { error: 'invalid_grant' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'token_invalid' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws ConfigurationError for 400 invalid_client', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(400, { error: 'invalid_client' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'configuration_error' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws ConfigurationError for 400 invalid_grant_type', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(400, { error: 'invalid_grant_type' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'configuration_error' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws UpstreamUnavailable for a 530 response', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(530, { error: 'partner_service_unresponsive' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'upstream_unavailable', httpStatus: 530 });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws UpstreamUnavailable for a 500 with a non-JSON body', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': rawRoute(500, 'Internal Server Error'),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'upstream_unavailable' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws SpecMismatch for a 400 with a non-JSON body', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': rawRoute(400, 'nope'),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'spec_mismatch' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws SpecMismatch for a 200 response that fails the token schema', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(200, { unexpected: 'shape' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'spec_mismatch' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('wraps a rejected fetchImpl in UpstreamUnavailable', async () => {
+    const throwingFetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    await expect(
+      exchangeCode(
+        'http://localhost:1',
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        'client-1',
+        'secret-1',
+        throwingFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_unavailable' });
   });
 });
