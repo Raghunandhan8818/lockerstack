@@ -104,6 +104,21 @@ describe('exchangeCode', () => {
     ).rejects.toMatchObject({ code: 'token_invalid', upstreamError: 'invalid_grant' });
   });
 
+  it('throws TokenInvalid without an upstreamErrorDescription when the simulator omits one', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ error: 'invalid_grant' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await expect(
+      exchangeCode(
+        simulator.url,
+        { code: 'any', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        fakeFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'token_invalid', upstreamErrorDescription: undefined });
+  });
+
   it('throws SpecMismatch when a 200 response does not match the expected token shape', async () => {
     const fakeFetch = (async () =>
       new Response(JSON.stringify({ unexpected: 'shape' }), {
@@ -125,6 +140,28 @@ describe('exchangeCode', () => {
         status: 400,
         headers: { 'content-type': 'application/json' },
       })) as typeof fetch;
+    await expect(
+      exchangeCode(
+        simulator.url,
+        { code: 'any', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        fakeFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'spec_mismatch' });
+  });
+
+  it('throws SpecMismatch when a 200 response body is not valid JSON at all', async () => {
+    const fakeFetch = (async () => new Response('not json', { status: 200 })) as typeof fetch;
+    await expect(
+      exchangeCode(
+        simulator.url,
+        { code: 'any', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        fakeFetch,
+      ),
+    ).rejects.toMatchObject({ code: 'spec_mismatch' });
+  });
+
+  it('throws SpecMismatch when a non-2xx response body is not valid JSON at all', async () => {
+    const fakeFetch = (async () => new Response('not json', { status: 400 })) as typeof fetch;
     await expect(
       exchangeCode(
         simulator.url,

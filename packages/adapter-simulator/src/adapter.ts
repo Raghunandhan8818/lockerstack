@@ -63,21 +63,33 @@ const issuedDocumentSchema = z.object({
 
 const issuedDocumentsResponseSchema = z.array(issuedDocumentSchema);
 
-async function parseErrorAsTokenInvalid(res: Response, fallbackMessage: string): Promise<never> {
-  let json: unknown;
+async function parseJsonBody(res: Response, label: string): Promise<unknown> {
   try {
-    json = await res.json();
+    return await res.json();
   } catch {
-    throw new SpecMismatch(`simulator returned a non-JSON error response: ${fallbackMessage}`);
+    throw new SpecMismatch(`simulator returned a non-JSON ${label} response`);
   }
-  const parsed = errorResponseSchema.safeParse(json);
+}
+
+async function parseResponseBody<T>(
+  res: Response,
+  schema: z.ZodType<T>,
+  label: string,
+): Promise<T> {
+  const json = await parseJsonBody(res, label);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) {
-    throw new SpecMismatch(`unexpected error response shape from simulator: ${fallbackMessage}`);
+    throw new SpecMismatch(`unexpected ${label} response shape from simulator`);
   }
+  return parsed.data;
+}
+
+async function parseErrorAsTokenInvalid(res: Response, fallbackMessage: string): Promise<never> {
+  const parsed = await parseResponseBody(res, errorResponseSchema, `error (${fallbackMessage})`);
   throw new TokenInvalid(fallbackMessage, {
-    upstreamError: parsed.data.error,
-    ...(parsed.data.error_description !== undefined
-      ? { upstreamErrorDescription: parsed.data.error_description }
+    upstreamError: parsed.error,
+    ...(parsed.error_description !== undefined
+      ? { upstreamErrorDescription: parsed.error_description }
       : {}),
   });
 }
@@ -119,20 +131,11 @@ export async function exchangeCode(
     return parseErrorAsTokenInvalid(res, 'authorization code exchange failed');
   }
 
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    throw new SpecMismatch('simulator returned a non-JSON token response');
-  }
-  const parsed = tokenSuccessSchema.safeParse(json);
-  if (!parsed.success) {
-    throw new SpecMismatch('unexpected token response shape from simulator');
-  }
+  const parsed = await parseResponseBody(res, tokenSuccessSchema, 'token');
   return {
-    accessToken: parsed.data.access_token,
-    expiresIn: parsed.data.expires_in,
-    tokenType: parsed.data.token_type,
+    accessToken: parsed.access_token,
+    expiresIn: parsed.expires_in,
+    tokenType: parsed.token_type,
   };
 }
 
@@ -149,19 +152,10 @@ export async function getUser(
     },
   );
   if (!res.ok) {
-    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
+    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator (getUser)');
   }
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    throw new SpecMismatch('simulator returned a non-JSON user response');
-  }
-  const parsed = userResponseSchema.safeParse(json);
-  if (!parsed.success) {
-    throw new SpecMismatch('unexpected user response shape from simulator');
-  }
-  return { digilockerid: parsed.data.digilockerid, name: parsed.data.name, dob: parsed.data.dob };
+  const parsed = await parseResponseBody(res, userResponseSchema, 'user');
+  return { digilockerid: parsed.digilockerid, name: parsed.name, dob: parsed.dob };
 }
 
 export async function listIssued(
@@ -175,19 +169,9 @@ export async function listIssued(
     { headers: { authorization: `Bearer ${accessToken}` } },
   );
   if (!res.ok) {
-    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator');
+    return parseErrorAsTokenInvalid(res, 'access token was rejected by the simulator (listIssued)');
   }
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    throw new SpecMismatch('simulator returned a non-JSON issued-documents response');
-  }
-  const parsed = issuedDocumentsResponseSchema.safeParse(json);
-  if (!parsed.success) {
-    throw new SpecMismatch('unexpected issued-documents response shape from simulator');
-  }
-  return parsed.data;
+  return parseResponseBody(res, issuedDocumentsResponseSchema, 'issued-documents');
 }
 
 function notSupported(method: string): Promise<never> {
