@@ -19,16 +19,43 @@ function getBearerToken(c: Context): string | undefined {
   return header.slice('Bearer '.length);
 }
 
+/**
+ * Returns the invalid_token JSON response if the request's bearer token is
+ * missing/unknown or the token_expired scenario is active; otherwise
+ * undefined, meaning the caller may proceed.
+ */
+function requireToken(c: Context, store: SimulatorStore): Response | undefined {
+  const token = getBearerToken(c);
+  if (!token || !store.accessTokens.has(token)) {
+    return c.json(
+      { error: 'invalid_token', error_description: 'access token is missing or unknown' },
+      401,
+    );
+  }
+  if (store.scenario === 'token_expired') {
+    return c.json({ error: 'invalid_token', error_description: 'access token has expired' }, 401);
+  }
+  return undefined;
+}
+
 export function createApp(store: SimulatorStore): Hono {
   const app = new Hono();
 
   app.get('/public/oauth2/1/authorize', (c) => {
     const redirectUri = c.req.query('redirect_uri');
     const state = c.req.query('state');
+    const codeChallenge = c.req.query('code_challenge');
 
     if (!redirectUri) {
       return c.json(
         { error: 'invalid_request', error_description: 'redirect_uri is required' },
+        400,
+      );
+    }
+
+    if (!codeChallenge) {
+      return c.json(
+        { error: 'invalid_request', error_description: 'code_challenge is required' },
         400,
       );
     }
@@ -51,7 +78,7 @@ export function createApp(store: SimulatorStore): Hono {
       store.codes.set(code, {
         clientId: c.req.query('client_id') ?? '',
         redirectUri,
-        codeChallenge: c.req.query('code_challenge') ?? '',
+        codeChallenge,
       });
       url.searchParams.set('code', code);
     } else if (store.scenario === 'denied') {
@@ -79,6 +106,10 @@ export function createApp(store: SimulatorStore): Hono {
       );
     }
 
+    // A code is single-use: delete it on this attempt regardless of outcome,
+    // so a failed verification can't be retried with a corrected verifier.
+    store.codes.delete(code);
+
     if (issuedCode.redirectUri !== redirectUri) {
       return c.json(
         { error: 'invalid_grant', error_description: 'redirect_uri does not match' },
@@ -96,7 +127,6 @@ export function createApp(store: SimulatorStore): Hono {
       );
     }
 
-    store.codes.delete(code);
     const accessToken = randomUUID();
     store.accessTokens.add(accessToken);
 
@@ -104,29 +134,17 @@ export function createApp(store: SimulatorStore): Hono {
   });
 
   app.get('/public/oauth2/1/user', (c) => {
-    const token = getBearerToken(c);
-    if (!token || !store.accessTokens.has(token)) {
-      return c.json(
-        { error: 'invalid_token', error_description: 'access token is missing or unknown' },
-        401,
-      );
-    }
-    if (store.scenario === 'token_expired') {
-      return c.json({ error: 'invalid_token', error_description: 'access token has expired' }, 401);
+    const rejection = requireToken(c, store);
+    if (rejection) {
+      return rejection;
     }
     return c.json(FIXTURE_USER);
   });
 
   app.get('/public/oauth2/2/files/issued', (c) => {
-    const token = getBearerToken(c);
-    if (!token || !store.accessTokens.has(token)) {
-      return c.json(
-        { error: 'invalid_token', error_description: 'access token is missing or unknown' },
-        401,
-      );
-    }
-    if (store.scenario === 'token_expired') {
-      return c.json({ error: 'invalid_token', error_description: 'access token has expired' }, 401);
+    const rejection = requireToken(c, store);
+    if (rejection) {
+      return rejection;
     }
     return c.json(FIXTURE_ISSUED_DOCUMENTS);
   });

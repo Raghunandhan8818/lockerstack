@@ -84,6 +84,17 @@ describe('GET /public/oauth2/1/authorize', () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe('invalid_request');
   });
+
+  it('returns 400 when code_challenge is missing, instead of issuing a code that can never be exchanged', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const res = await app.request(
+      '/public/oauth2/1/authorize?redirect_uri=https://example.com&state=s&client_id=c',
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_request');
+  });
 });
 
 describe('POST /public/oauth2/2/token', () => {
@@ -219,6 +230,44 @@ describe('POST /public/oauth2/2/token', () => {
     expect(second.status).toBe(400);
     const secondBody = (await second.json()) as { error: string };
     expect(secondBody.error).toBe('invalid_grant');
+  });
+
+  it('consumes the code even when the first exchange attempt fails verification', async () => {
+    const store = createStore();
+    const app = createApp(store);
+    const verifier = generateCodeVerifier();
+    const challenge = generateCodeChallenge(verifier);
+    store.codes.set('code-5', {
+      clientId: 'client-1',
+      redirectUri: 'https://example.com',
+      codeChallenge: challenge,
+    });
+
+    const failedAttempt = await app.request('/public/oauth2/2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: tokenBody({
+        grant_type: 'authorization_code',
+        code: 'code-5',
+        redirect_uri: 'https://example.com',
+        code_verifier: 'wrong-verifier-wrong-verifier-wrong-verifier',
+      }),
+    });
+    expect(failedAttempt.status).toBe(400);
+
+    const retryWithCorrectVerifier = await app.request('/public/oauth2/2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: tokenBody({
+        grant_type: 'authorization_code',
+        code: 'code-5',
+        redirect_uri: 'https://example.com',
+        code_verifier: verifier,
+      }),
+    });
+    expect(retryWithCorrectVerifier.status).toBe(400);
+    const retryBody = (await retryWithCorrectVerifier.json()) as { error: string };
+    expect(retryBody.error).toBe('invalid_grant');
   });
 });
 
