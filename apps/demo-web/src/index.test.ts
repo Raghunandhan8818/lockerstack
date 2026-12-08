@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_WEB_PACKAGE_NAME } from './index.js';
+import { createDemoStore, DEMO_WEB_PACKAGE_NAME, startDemo } from './index.js';
 
-describe('package scaffold', () => {
-  it('exports a package name constant', () => {
+describe('public surface', () => {
+  it('re-exports the session store and startDemo from the barrel', () => {
     expect(DEMO_WEB_PACKAGE_NAME).toBe('demo-web');
+    expect(createDemoStore().pending).toBeUndefined();
+    expect(typeof startDemo).toBe('function');
   });
 });
