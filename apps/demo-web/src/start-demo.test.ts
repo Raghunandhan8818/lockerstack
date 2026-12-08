@@ -39,4 +39,13 @@ describe('startDemo', () => {
 
     await demo.close();
   });
+
+  it('rejects instead of hanging when the port is already in use', async () => {
+    const port = randomPort();
+    const first = await startDemo({ port });
+
+    await expect(startDemo({ port })).rejects.toThrow();
+
+    await first.close();
+  });
 });

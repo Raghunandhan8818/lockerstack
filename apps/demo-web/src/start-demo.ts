@@ -22,7 +22,7 @@ export async function startDemo(options: StartDemoOptions = {}): Promise<DemoHan
   const store = createDemoStore();
   const app = createApp({ adapter, simulatorBaseUrl: simulator.url, selfBaseUrl, store });
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const server = serve({ fetch: app.fetch, port }, () => {
       resolve({
         url: selfBaseUrl,
@@ -33,6 +33,9 @@ export async function startDemo(options: StartDemoOptions = {}): Promise<DemoHan
             });
           }),
       });
+    });
+    server.on('error', (err) => {
+      simulator.close().finally(() => reject(err));
     });
   });
 }

@@ -12,10 +12,10 @@ export function renderHomePage(): string {
       the real DigiLocker service in any way.
     </p>
     <ul>
-      <li><a href="/start?scenario=success">Connect (Success)</a></li>
-      <li><a href="/start?scenario=denied">Connect (Denied)</a></li>
-      <li><a href="/start?scenario=cancelled">Connect (Cancelled)</a></li>
-      <li><a href="/start?scenario=token_expired">Connect (Token Expired)</a></li>
+      <li><a href="/start?scenario=success">Connect to DigiLocker (Simulated) — Success</a></li>
+      <li><a href="/start?scenario=denied">Connect to DigiLocker (Simulated) — Denied</a></li>
+      <li><a href="/start?scenario=cancelled">Connect to DigiLocker (Simulated) — Cancelled</a></li>
+      <li><a href="/start?scenario=token_expired">Connect to DigiLocker (Simulated) — Token Expired</a></li>
     </ul>
   </body>
 </html>`;

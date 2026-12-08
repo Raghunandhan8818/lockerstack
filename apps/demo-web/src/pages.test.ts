@@ -9,6 +9,7 @@ describe('renderHomePage', () => {
     expect(html).toContain('/start?scenario=cancelled');
     expect(html).toContain('/start?scenario=token_expired');
     expect(html).toContain('SIMULATED');
+    expect(html).toContain('Connect to DigiLocker (Simulated)');
   });
 });
 

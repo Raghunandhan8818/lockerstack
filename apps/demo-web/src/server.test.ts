@@ -73,6 +73,23 @@ describe('GET /start', () => {
     );
     expect(new URL(probe.headers.get('location')!).searchParams.get('error')).toBe('access_denied');
   });
+
+  it('renders an error page instead of redirecting when the scenario is invalid', async () => {
+    const adapter = createSimulatorAdapter({ baseUrl: simulator.url });
+    const store = createDemoStore();
+    const app = createApp({
+      adapter,
+      simulatorBaseUrl: simulator.url,
+      selfBaseUrl: 'http://localhost:9999',
+      store,
+    });
+
+    const res = await app.request('/start?scenario=bogus');
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('invalid_scenario');
+    expect(store.pending).toBeUndefined();
+  });
 });
 
 describe('GET /callback', () => {

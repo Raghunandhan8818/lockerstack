@@ -23,11 +23,19 @@ export function createApp(options: CreateDemoAppOptions): Hono {
   app.get('/start', async (c) => {
     const scenario = c.req.query('scenario') ?? 'success';
 
-    await fetch(new URL('/__control/scenario', options.simulatorBaseUrl), {
+    const controlRes = await fetch(new URL('/__control/scenario', options.simulatorBaseUrl), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ scenario }),
     });
+    if (!controlRes.ok) {
+      return c.html(
+        renderErrorPage(
+          'invalid_scenario',
+          `The simulator did not recognize scenario "${scenario}".`,
+        ),
+      );
+    }
 
     const codeVerifier = generateCodeVerifier();
     const codeChallenge = generateCodeChallenge(codeVerifier);
