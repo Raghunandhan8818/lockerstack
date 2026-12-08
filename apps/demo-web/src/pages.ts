@@ -1,5 +1,14 @@
 import type { DigiLockerUser, IssuedDocument } from '@lockerstack/core';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function renderHomePage(): string {
   return `<!doctype html>
 <html>
@@ -23,14 +32,14 @@ export function renderHomePage(): string {
 
 export function renderResultPage(user: DigiLockerUser, documents: IssuedDocument[]): string {
   const documentItems = documents
-    .map((doc) => `<li>${doc.name} (${doc.doctype})</li>`)
+    .map((doc) => `<li>${escapeHtml(doc.name)} (${escapeHtml(doc.doctype)})</li>`)
     .join('\n      ');
   return `<!doctype html>
 <html>
   <head><title>LockerStack Demo — Connected</title></head>
   <body>
     <h1>Connected (SIMULATED)</h1>
-    <p>Welcome, ${user.name}.</p>
+    <p>Welcome, ${escapeHtml(user.name)}.</p>
     <ul>
       ${documentItems}
     </ul>
@@ -40,13 +49,13 @@ export function renderResultPage(user: DigiLockerUser, documents: IssuedDocument
 }
 
 export function renderErrorPage(error: string, errorDescription?: string): string {
-  const descriptionLine = errorDescription ? `<p>${errorDescription}</p>` : '';
+  const descriptionLine = errorDescription ? `<p>${escapeHtml(errorDescription)}</p>` : '';
   return `<!doctype html>
 <html>
   <head><title>LockerStack Demo — Error</title></head>
   <body>
     <h1>Something went wrong (SIMULATED)</h1>
-    <p><code>${error}</code></p>
+    <p><code>${escapeHtml(error)}</code></p>
     ${descriptionLine}
     <p><a href="/">Back</a></p>
   </body>
