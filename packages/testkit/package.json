@@ -27,6 +27,7 @@
     "@lockerstack/adapter-simulator": "workspace:*",
     "@lockerstack/core": "workspace:*",
     "@lockerstack/server": "workspace:*",
+    "hono": "^4.13.23",
     "simulator": "workspace:*"
   },
   "peerDependencies": {
