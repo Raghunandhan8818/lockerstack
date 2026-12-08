@@ -26,6 +26,11 @@ const PACKAGE_ROWS: Array<[string, string, string]> = [
   ['@lockerstack/react-native', 'planned', 'Same hook API for React Native'],
 ];
 
+export interface CreateAppOptions {
+  designDocPath?: string;
+  openQuestionsPath?: string;
+}
+
 function renderLandingPage(): string {
   const rows = PACKAGE_ROWS.map(
     ([name, status, responsibility]) =>
@@ -48,32 +53,54 @@ function renderLandingPage(): string {
   return renderLayout('LockerStack Docs', body);
 }
 
-async function renderMarkdownPage(title: string, relativePath: string): Promise<string> {
+interface MarkdownPageResult {
+  html: string;
+  ok: boolean;
+}
+
+// The repo's own Markdown files are trusted, committed content (not user
+// input), so marked's un-sanitized HTML output is accepted as-is here —
+// this would need revisiting if this route ever rendered anything that
+// wasn't repo-committed.
+async function renderMarkdownPage(
+  title: string,
+  relativePath: string,
+): Promise<MarkdownPageResult> {
   try {
     const raw = await readFile(new URL(relativePath, import.meta.url), 'utf8');
     const html = await marked.parse(raw);
-    return renderLayout(title, html);
-  } catch (cause) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    return renderLayout(
-      `${title} — error`,
-      `<h1>Could not load this document</h1><p><code>${message}</code></p>`,
-    );
+    return { html: renderLayout(title, html), ok: true };
+  } catch {
+    // Never surface the underlying error message (it carries an absolute
+    // filesystem path) — a generic page plus a non-2xx status is enough
+    // for a caller to tell this apart from success.
+    return {
+      html: renderLayout(`${title} — error`, '<h1>Could not load this document</h1>'),
+      ok: false,
+    };
   }
 }
 
-export function createApp(): Hono {
+export function createApp(options: CreateAppOptions = {}): Hono {
   const app = new Hono();
 
   app.get('/', (c) => c.html(renderLandingPage()));
 
-  app.get('/docs/design', async (c) =>
-    c.html(await renderMarkdownPage('Design doc', '../../../docs/design.md')),
-  );
+  app.get('/docs/design', async (c) => {
+    const result = await renderMarkdownPage(
+      'Design doc',
+      options.designDocPath ?? '../../../docs/design.md',
+    );
+    return c.html(result.html, result.ok ? 200 : 500);
+  });
 
-  app.get('/docs/open-questions', async (c) =>
-    c.html(await renderMarkdownPage('Open questions', '../../../docs/open-questions.md')),
-  );
+  app.get('/docs/open-questions', async (c) => {
+    const result = await renderMarkdownPage(
+      'Open questions',
+      options.openQuestionsPath ?? '../../../docs/open-questions.md',
+    );
+    return c.html(result.html, result.ok ? 200 : 500);
+  });
 
   return app;
 }
