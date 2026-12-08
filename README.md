@@ -21,8 +21,10 @@ and, just as importantly, **testable in CI without real user state**.
 Status: Phase 1 of the roadmap is built and merged — `core`, `adapter-mock`,
 the `simulator`, `adapter-simulator`, and a minimal clickable `demo-web` all
 exist and pass their own tests. Phase 2 is underway: `@lockerstack/server`
-(session + callback + document-fetch SDK, Hono-coupled) is built; pluggable
-stores beyond `createMemoryStore()` and `adapter-direct` haven't started.
+(session + callback + document-fetch SDK, Hono-coupled) and
+`@lockerstack/adapter-direct` (talks to the real, live DigiLocker service —
+**unverified**, no sandbox or live credentials exist to test it against)
+are built; pluggable stores beyond `createMemoryStore()` haven't started.
 See [`docs/design.md`](docs/design.md) for the full design doc, target
 spec version, and known open questions.
 
@@ -48,7 +50,7 @@ the fetched (synthetic) user and documents.
 | `@lockerstack/adapter-simulator` | ✅ built | HTTP-client `DigiLockerAdapter` implementation talking to a running simulator |
 | `demo-web` | ✅ built (minimal) | Clickable smoke-test demo running fully against the simulator; a fuller Next.js version is planned for a later phase |
 | `@lockerstack/server` | ✅ built | `createLockerStackServer`: `createSession`, `handleCallback` (Hono), `fetchDocuments`, plus `createMemoryStore()` |
-| `@lockerstack/adapter-direct` | planned | Talks to live DigiLocker per the pinned spec (BYOK) |
+| `@lockerstack/adapter-direct` | ✅ built (unverified against live DigiLocker) | `buildAuthorizationUrl`, `exchangeCode` (v2), `getUser`, `listIssued` against the real spec; no sandbox/credentials exist to verify it |
 | `@lockerstack/store-*` | planned | Pluggable session/token store beyond memory: Redis, SQL |
 | `@lockerstack/react` | planned | `useDigiLocker()` hook for web |
 | `@lockerstack/react-native` | planned | Same hook API for React Native |

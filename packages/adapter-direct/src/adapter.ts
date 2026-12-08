@@ -1,8 +1,11 @@
 import {
   type AuthorizeInput,
   ConfigurationError,
+  type DigiLockerAdapter,
+  type DigiLockerUser,
   type ExchangeInput,
   InsufficientScope,
+  type IssuedDocument,
   type LockerStackError,
   SpecMismatch,
   TokenInvalid,
@@ -203,5 +206,131 @@ export async function exchangeCode(
       : {}),
     ...(parsed.mobile !== undefined ? { mobile: parsed.mobile } : {}),
     ...(parsed.purpose !== undefined ? { purpose: parsed.purpose } : {}),
+  };
+}
+
+const userResponseSchema = z.object({
+  digilockerid: z.string(),
+  name: z.string(),
+  dob: z.string(),
+  gender: z.string().nullable().optional(),
+  eaadhaar: z.string().nullable().optional(),
+  reference_key: z.string().nullable().optional(),
+  mobile: z.string().nullable().optional(),
+  picture: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
+});
+
+export async function getUser(
+  baseUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch,
+): Promise<DigiLockerUser> {
+  const res = await fetchOrUpstreamUnavailable(
+    fetchImpl,
+    new URL('/public/oauth2/1/user', baseUrl),
+    {
+      headers: { authorization: `Bearer ${accessToken}` },
+    },
+  );
+  if (!res.ok) {
+    throw await mapErrorResponse(res, 'access token was rejected (getUser)');
+  }
+  const parsed = await parseResponseBody(res, userResponseSchema, 'user');
+  return {
+    digilockerid: parsed.digilockerid,
+    name: parsed.name,
+    dob: parsed.dob,
+    ...(parsed.gender !== null && parsed.gender !== undefined ? { gender: parsed.gender } : {}),
+    ...(parsed.eaadhaar !== null && parsed.eaadhaar !== undefined
+      ? { eaadhaar: parsed.eaadhaar }
+      : {}),
+    ...(parsed.reference_key !== null && parsed.reference_key !== undefined
+      ? { referenceKey: parsed.reference_key }
+      : {}),
+    ...(parsed.mobile !== null && parsed.mobile !== undefined ? { mobile: parsed.mobile } : {}),
+    ...(parsed.picture !== null && parsed.picture !== undefined ? { picture: parsed.picture } : {}),
+    ...(parsed.email !== null && parsed.email !== undefined ? { email: parsed.email } : {}),
+  };
+}
+
+const issuedDocumentSchema = z.object({
+  name: z.string(),
+  uri: z.string(),
+  doctype: z.string(),
+  issuerid: z.string(),
+  issuer: z.string(),
+  mime: z.string(),
+});
+
+// The real service is widely reported to wrap this response in an
+// { items: [...] } envelope, but the spec's §7.4 only documents the
+// per-document fields, not the envelope itself. Accepting both shapes
+// avoids guessing wrong and failing every real response on one of them.
+const issuedDocumentsResponseSchema = z.union([
+  z.array(issuedDocumentSchema),
+  z.object({ items: z.array(issuedDocumentSchema) }),
+]);
+
+export async function listIssued(
+  baseUrl: string,
+  accessToken: string,
+  fetchImpl: typeof fetch,
+): Promise<IssuedDocument[]> {
+  const res = await fetchOrUpstreamUnavailable(
+    fetchImpl,
+    new URL('/public/oauth2/2/files/issued', baseUrl),
+    { headers: { authorization: `Bearer ${accessToken}` } },
+  );
+  if (!res.ok) {
+    throw await mapErrorResponse(res, 'access token was rejected (listIssued)');
+  }
+  const parsed = await parseResponseBody(res, issuedDocumentsResponseSchema, 'issued-documents');
+  return Array.isArray(parsed) ? parsed : parsed.items;
+}
+
+export interface DirectAdapterConfig {
+  clientId: string;
+  clientSecret: string;
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  logger?: (level: 'info' | 'error', message: string) => void;
+}
+
+const PRODUCTION_BASE_URL = 'https://digilocker.meripehchaan.gov.in';
+
+function notSupported(method: string): Promise<never> {
+  return Promise.reject(new ConfigurationError(`${method} is not supported by adapter-direct yet`));
+}
+
+export function createDirectAdapter(config: DirectAdapterConfig): DigiLockerAdapter {
+  const baseUrl = config.baseUrl ?? PRODUCTION_BASE_URL;
+  const fetchImpl = config.fetchImpl ?? fetch;
+
+  config.logger?.(
+    'info',
+    'adapter-direct is unverified against the live DigiLocker service — see docs/design.md §15/§17',
+  );
+
+  return {
+    buildAuthorizationUrl: (input) => buildAuthorizationUrl(baseUrl, input),
+    exchangeCode: (input) =>
+      exchangeCode(baseUrl, input, config.clientId, config.clientSecret, fetchImpl),
+    async revoke() {
+      // No caller exercises adapter.revoke() yet (see the design doc's
+      // non-goals); treat as already revoked rather than guessing at the
+      // real /revoke request shape.
+    },
+    getUser: (accessToken) => getUser(baseUrl, accessToken, fetchImpl),
+    listIssued: (accessToken) => listIssued(baseUrl, accessToken, fetchImpl),
+    getFile: () => notSupported('getFile'),
+    getCertificateXml: () => notSupported('getCertificateXml'),
+    getEAadhaarXml: () => notSupported('getEAadhaarXml'),
+    pullDocument: () => notSupported('pullDocument'),
+    meta: {
+      issuers: () => notSupported('meta.issuers'),
+      docTypes: () => notSupported('meta.docTypes'),
+      params: () => notSupported('meta.params'),
+    },
   };
 }

@@ -1,5 +1,12 @@
+import { ConfigurationError } from '@lockerstack/core';
 import { describe, expect, it } from 'vitest';
-import { buildAuthorizationUrl, exchangeCode } from './adapter.js';
+import {
+  buildAuthorizationUrl,
+  createDirectAdapter,
+  exchangeCode,
+  getUser,
+  listIssued,
+} from './adapter.js';
 import type { FakeRouteHandler } from './test-server.js';
 import { startFakeDigiLocker } from './test-server.js';
 
@@ -335,5 +342,162 @@ describe('exchangeCode', () => {
         throwingFetch,
       ),
     ).rejects.toMatchObject({ code: 'upstream_unavailable' });
+  });
+});
+
+describe('getUser', () => {
+  it('fetches from GET /public/oauth2/1/user with a Bearer header and maps every documented field', async () => {
+    const server = await startFakeDigiLocker({
+      'GET /public/oauth2/1/user': jsonRoute(200, {
+        digilockerid: 'dl-1',
+        name: 'Real User',
+        dob: '01011990',
+        gender: 'M',
+        eaadhaar: 'Y',
+        reference_key: 'rk-1',
+        mobile: '9999999999',
+        picture: 'https://x',
+        email: 'u@example.com',
+      }),
+    });
+    try {
+      const user = await getUser(server.url, 'at-1', fetch);
+      expect(user).toEqual({
+        digilockerid: 'dl-1',
+        name: 'Real User',
+        dob: '01011990',
+        gender: 'M',
+        eaadhaar: 'Y',
+        referenceKey: 'rk-1',
+        mobile: '9999999999',
+        picture: 'https://x',
+        email: 'u@example.com',
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('normalizes null optional fields to undefined instead of throwing', async () => {
+    const server = await startFakeDigiLocker({
+      'GET /public/oauth2/1/user': jsonRoute(200, {
+        digilockerid: 'dl-1',
+        name: 'Real User',
+        dob: '01011990',
+        email: null,
+      }),
+    });
+    try {
+      const user = await getUser(server.url, 'at-1', fetch);
+      expect(user.email).toBeUndefined();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws TokenInvalid for a 401 invalid_token response', async () => {
+    const server = await startFakeDigiLocker({
+      'GET /public/oauth2/1/user': jsonRoute(401, { error: 'invalid_token' }),
+    });
+    try {
+      await expect(getUser(server.url, 'at-1', fetch)).rejects.toMatchObject({
+        code: 'token_invalid',
+      });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('listIssued', () => {
+  it('returns a flat array when the response is a bare array', async () => {
+    const server = await startFakeDigiLocker({
+      'GET /public/oauth2/2/files/issued': jsonRoute(200, [
+        {
+          name: 'PAN',
+          uri: 'u',
+          doctype: 'PANCR',
+          issuerid: 'IN001',
+          issuer: 'ITD',
+          mime: 'application/pdf',
+        },
+      ]),
+    });
+    try {
+      const docs = await listIssued(server.url, 'at-1', fetch);
+      expect(docs).toHaveLength(1);
+      expect(docs[0]?.doctype).toBe('PANCR');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('returns a flat array when the response is an { items } envelope', async () => {
+    const server = await startFakeDigiLocker({
+      'GET /public/oauth2/2/files/issued': jsonRoute(200, {
+        items: [
+          {
+            name: 'PAN',
+            uri: 'u',
+            doctype: 'PANCR',
+            issuerid: 'IN001',
+            issuer: 'ITD',
+            mime: 'application/pdf',
+          },
+        ],
+      }),
+    });
+    try {
+      const docs = await listIssued(server.url, 'at-1', fetch);
+      expect(docs).toHaveLength(1);
+      expect(docs[0]?.doctype).toBe('PANCR');
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('createDirectAdapter', () => {
+  it('defaults baseUrl to the production host', () => {
+    const adapter = createDirectAdapter({ clientId: 'c', clientSecret: 's' });
+    const { url } = adapter.buildAuthorizationUrl({
+      clientId: 'c',
+      redirectUri: 'https://example.com',
+      state: 's',
+      codeChallenge: 'cc',
+      purpose: 'Test',
+      serviceName: 'Test',
+    });
+    expect(url.startsWith('https://digilocker.meripehchaan.gov.in')).toBe(true);
+  });
+
+  it('calls an injected logger once at creation time with the unverified-status notice', () => {
+    const calls: Array<[string, string]> = [];
+    createDirectAdapter({
+      clientId: 'c',
+      clientSecret: 's',
+      logger: (level, message) => calls.push([level, message]),
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[1]).toContain('unverified');
+  });
+
+  it('getFile, getCertificateXml, getEAadhaarXml, pullDocument and meta.* all reject with ConfigurationError', async () => {
+    const adapter = createDirectAdapter({ clientId: 'c', clientSecret: 's' });
+    await expect(adapter.getFile('at', 'uri')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.getCertificateXml('at', 'uri')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.getEAadhaarXml('at')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(
+      adapter.pullDocument('at', { issuerId: 'i', docType: 'd', params: {}, consent: 'Y' }),
+    ).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.issuers()).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.docTypes('org')).rejects.toBeInstanceOf(ConfigurationError);
+    await expect(adapter.meta.params('org', 'doc')).rejects.toBeInstanceOf(ConfigurationError);
+  });
+
+  it('refresh and revoke are not implemented (optional/no-op on the interface)', async () => {
+    const adapter = createDirectAdapter({ clientId: 'c', clientSecret: 's' });
+    expect(adapter.refresh).toBeUndefined();
+    await expect(adapter.revoke('some-token')).resolves.toBeUndefined();
   });
 });
