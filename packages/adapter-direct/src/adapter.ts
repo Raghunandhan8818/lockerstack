@@ -120,10 +120,28 @@ export async function mapErrorResponse(res: Response, context: string): Promise<
     });
   }
 
+  // 429 (rate limiting) is not a token/auth problem — it's an upstream
+  // throttling response, and mapping it to TokenInvalid would wrongly push
+  // a caller toward a re-auth loop instead of a backoff-and-retry.
+  if (res.status === 429) {
+    return new UpstreamUnavailable(context, 429);
+  }
+
   let json: unknown;
   try {
     json = await res.json();
   } catch {
+    // Resource servers commonly send 401/403 with an empty body and the
+    // error only in the WWW-Authenticate header (RFC 6750 §3) — fall back
+    // on the HTTP status for the two codes this adapter's own calls can
+    // trigger, rather than treating every unparseable 4xx body as a spec
+    // violation.
+    if (res.status === 401) {
+      return new TokenInvalid(context);
+    }
+    if (res.status === 403) {
+      return new InsufficientScope(context);
+    }
     return new SpecMismatch(`DigiLocker returned a non-JSON error response (${context})`);
   }
   const parsed = errorResponseSchema.safeParse(json);
@@ -142,6 +160,10 @@ export async function mapErrorResponse(res: Response, context: string): Promise<
       // configuration is wrong, not a runtime token/auth problem.
       return new ConfigurationError(context, { upstreamError: parsed.data.error });
     default:
+      // Any other 4xx error code (including invalid_grant) falls back to
+      // TokenInvalid; the full spread of real DigiLocker 4xx error codes
+      // can't be enumerated without live access, so this stays a
+      // deliberately coarse default rather than a guess at every case.
       return new TokenInvalid(context, { upstreamError: parsed.data.error });
   }
 }
@@ -171,7 +193,12 @@ export async function exchangeCode(
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
-        authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+        // RFC 6749 §2.3.1: client_id and client_secret must each be
+        // form-urlencoded before being joined and base64-encoded, so a
+        // secret containing ':', '%', or non-ASCII characters survives.
+        authorization: `Basic ${Buffer.from(
+          `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`,
+        ).toString('base64')}`,
       },
       body: new URLSearchParams({
         grant_type: 'authorization_code',
@@ -189,11 +216,14 @@ export async function exchangeCode(
 
   const parsed = await parseResponseBody(res, tokenSuccessSchema, 'token');
   // token_type's casing isn't guaranteed to be exactly "Bearer" — the spec's
-  // own samples have documented typos (docs/open-questions.md #9). Anything
-  // other than a case-insensitive "bearer" match here would itself be a
-  // live-verification finding, not something to guess further about now.
-  const tokenType: 'Bearer' =
-    parsed.token_type.toLowerCase() === 'bearer' ? 'Bearer' : (parsed.token_type as 'Bearer');
+  // own samples have documented typos (docs/open-questions.md #9) — so a
+  // case-insensitive "bearer" match is normalized to the literal. Anything
+  // else (e.g. "mac") is a genuine spec mismatch, not something to cast
+  // through silently.
+  if (parsed.token_type.toLowerCase() !== 'bearer') {
+    throw new SpecMismatch(`DigiLocker returned an unsupported token_type: ${parsed.token_type}`);
+  }
+  const tokenType: 'Bearer' = 'Bearer';
 
   return {
     accessToken: parsed.access_token,

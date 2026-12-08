@@ -343,6 +343,112 @@ describe('exchangeCode', () => {
       ),
     ).rejects.toMatchObject({ code: 'upstream_unavailable' });
   });
+
+  it('throws SpecMismatch for a 200 response with a non-bearer token_type, instead of silently casting it', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(200, {
+        access_token: 'at-1',
+        expires_in: 3600,
+        token_type: 'mac',
+      }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'spec_mismatch' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws TokenInvalid (by status, not body) for a 401 with an empty body', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': rawRoute(401, ''),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'token_invalid' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws InsufficientScope (by status, not body) for a 403 with an empty body', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': rawRoute(403, ''),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'insufficient_scope' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('throws UpstreamUnavailable (not TokenInvalid) for a 429 rate-limit response', async () => {
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': jsonRoute(429, { error: 'rate_limited' }),
+    });
+    try {
+      await expect(
+        exchangeCode(
+          server.url,
+          { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+          'client-1',
+          'secret-1',
+          fetch,
+        ),
+      ).rejects.toMatchObject({ code: 'upstream_unavailable', httpStatus: 429 });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('form-urlencodes clientId/clientSecret before Basic-auth base64, so special characters survive', async () => {
+    let capturedAuth: string | undefined;
+    const server = await startFakeDigiLocker({
+      'POST /public/oauth2/2/token': (req, res) => {
+        capturedAuth = req.headers.authorization;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'at-1', expires_in: 3600, token_type: 'Bearer' }));
+      },
+    });
+    try {
+      await exchangeCode(
+        server.url,
+        { code: 'c', state: 's', codeVerifier: 'v', redirectUri: 'https://example.com' },
+        'client:1',
+        'secret:with:colons',
+        fetch,
+      );
+      const expected = `Basic ${Buffer.from(
+        `${encodeURIComponent('client:1')}:${encodeURIComponent('secret:with:colons')}`,
+      ).toString('base64')}`;
+      expect(capturedAuth).toBe(expected);
+    } finally {
+      await server.close();
+    }
+  });
 });
 
 describe('getUser', () => {
