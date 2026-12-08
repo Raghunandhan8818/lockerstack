@@ -18,15 +18,17 @@ and, just as importantly, **testable in CI without real user state**.
   against the simulator or an in-process mock. No vendor, no hosted backend,
   no proprietary service required.
 
-Status: Phase 1 of the roadmap is built and merged — `core`, `adapter-mock`,
-the `simulator`, `adapter-simulator`, and a minimal clickable `demo-web` all
-exist and pass their own tests. Phase 2 is underway: `@lockerstack/server`
-(session + callback + document-fetch SDK, Hono-coupled) and
-`@lockerstack/adapter-direct` (talks to the real, live DigiLocker service —
-**unverified**, no sandbox or live credentials exist to test it against)
-are built; pluggable stores beyond `createMemoryStore()` haven't started.
-See [`docs/design.md`](docs/design.md) for the full design doc, target
-spec version, and known open questions.
+Status: Phase 1 and Phase 2 of the roadmap are built and merged — `core`,
+`adapter-mock`, the `simulator`, `adapter-simulator`, a minimal clickable
+`demo-web`, `@lockerstack/server` (session + callback + document-fetch
+SDK, Hono-coupled), and `@lockerstack/adapter-direct` (talks to the real,
+live DigiLocker service — **unverified**, no sandbox or live credentials
+exist to test it against) all exist and pass their own tests. Pluggable
+stores beyond `createMemoryStore()` haven't started. Phase 3 is
+underway: `@lockerstack/testkit` (scenario helpers, `runJourney`, Vitest
+matchers, a zero-secret GitHub Action) is built; the `lockerstack` CLI
+hasn't started. See [`docs/design.md`](docs/design.md) for the full
+design doc, target spec version, and known open questions.
 
 ## Try it
 
@@ -54,7 +56,7 @@ the fetched (synthetic) user and documents.
 | `@lockerstack/store-*` | planned | Pluggable session/token store beyond memory: Redis, SQL |
 | `@lockerstack/react` | planned | `useDigiLocker()` hook for web |
 | `@lockerstack/react-native` | planned | Same hook API for React Native |
-| `@lockerstack/testkit` | planned | Playwright helpers, Vitest/Jest matchers, GitHub Action |
+| `@lockerstack/testkit` | ✅ built | `startScenarioSimulator`, `FakeClock`, `runJourney`, Vitest matchers, zero-secret GitHub Action (monorepo-only until `simulator` is published) |
 | `lockerstack` (CLI) | planned | `init`, `doctor`, `simulate` |
 
 ## License
