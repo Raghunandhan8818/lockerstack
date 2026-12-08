@@ -18,16 +18,18 @@ and, just as importantly, **testable in CI without real user state**.
   against the simulator or an in-process mock. No vendor, no hosted backend,
   no proprietary service required.
 
-Status: Phase 1 and Phase 2 of the roadmap are built and merged — `core`,
+Status: Phases 1–4 of the roadmap are built and merged — `core`,
 `adapter-mock`, the `simulator`, `adapter-simulator`, a minimal clickable
-`demo-web`, `@lockerstack/server` (session + callback + document-fetch
-SDK, Hono-coupled), and `@lockerstack/adapter-direct` (talks to the real,
-live DigiLocker service — **unverified**, no sandbox or live credentials
-exist to test it against) all exist and pass their own tests. Pluggable
-stores beyond `createMemoryStore()` haven't started. Phase 3 is
-underway: `@lockerstack/testkit` (scenario helpers, `runJourney`, Vitest
-matchers, a zero-secret GitHub Action) is built; the `lockerstack` CLI
-hasn't started. See [`docs/design.md`](docs/design.md) for the full
+`demo-web`, `@lockerstack/server`, `@lockerstack/adapter-direct`
+(**unverified** against live DigiLocker), `@lockerstack/testkit`
+(scenario helpers, `runJourney`, Vitest matchers, a zero-secret GitHub
+Action), `@lockerstack/react` (`useDigiLocker()`, redirect mode only),
+and the `lockerstack` CLI (`doctor`, `simulate`, `init`) all exist and
+pass their own tests. Phase 4's "demo app" roadmap item is delivered via
+`lockerstack init`'s scaffolded output, not a separate package — see
+`docs/superpowers/specs/2026-12-08-phase4-design.md` for why. Pluggable
+stores beyond `createMemoryStore()`, React Native, and a docs site
+haven't started. See [`docs/design.md`](docs/design.md) for the full
 design doc, target spec version, and known open questions.
 
 ## Try it
@@ -54,10 +56,10 @@ the fetched (synthetic) user and documents.
 | `@lockerstack/server` | ✅ built | `createLockerStackServer`: `createSession`, `handleCallback` (Hono), `fetchDocuments`, plus `createMemoryStore()` |
 | `@lockerstack/adapter-direct` | ✅ built (unverified against live DigiLocker) | `buildAuthorizationUrl`, `exchangeCode` (v2), `getUser`, `listIssued` against the real spec; no sandbox/credentials exist to verify it |
 | `@lockerstack/store-*` | planned | Pluggable session/token store beyond memory: Redis, SQL |
-| `@lockerstack/react` | planned | `useDigiLocker()` hook for web |
+| `@lockerstack/react` | ✅ built | `useDigiLocker()` hook for web (redirect mode only; popup mode and React Native not yet implemented) |
 | `@lockerstack/react-native` | planned | Same hook API for React Native |
 | `@lockerstack/testkit` | ✅ built | `startScenarioSimulator`, `FakeClock`, `runJourney`, Vitest matchers, zero-secret GitHub Action (monorepo-only until `simulator` is published) |
-| `lockerstack` (CLI) | planned | `init`, `doctor`, `simulate` |
+| `lockerstack` (CLI) | ✅ built | `doctor`, `simulate`, `init` (scaffolds a runnable demo app — this *is* the roadmap's "demo app" item; `simulate` is monorepo-only until `simulator` is published) |
 
 ## License
 

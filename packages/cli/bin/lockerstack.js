@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runDoctor, runSimulate } from '../dist/index.js';
+import { runDoctor, runInit, runSimulate } from '../dist/index.js';
 
 function parseFlag(argv, name) {
   const index = argv.indexOf(`--${name}`);
@@ -40,8 +40,18 @@ if (command === 'doctor') {
     process.exit(1);
   }
 } else if (command === 'init') {
-  console.error('init is not yet implemented');
-  process.exit(1);
+  const dirFlag = parseFlag(rest, 'dir');
+  const force = rest.includes('--force');
+  try {
+    const result = await runInit({ dir: dirFlag ?? process.cwd(), force });
+    for (const file of result.filesWritten) {
+      console.log(`wrote ${file}`);
+    }
+    process.exit(0);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 } else {
   console.error(`Unknown command: ${command ?? '(none)'}`);
   console.error('Usage: lockerstack <doctor|simulate|init>');
